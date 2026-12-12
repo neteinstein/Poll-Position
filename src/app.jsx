@@ -1,0 +1,579 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
+
+import { DEMO_PASSWORD } from './db/demo-password.js';
+import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from './lib/limits.js';
+import { UserError } from './store.js';
+
+function useStoreState(store) {
+  const [state, setState] = useState(store.getState());
+  useEffect(() => {
+    setState(store.getState());
+    return store.subscribe(setState);
+  }, [store]);
+  return state;
+}
+
+function messageFor(error) {
+  if (error instanceof UserError) return error.message;
+  console.error(error);
+  return 'Não foi possível concluir a operação. Tenta outra vez.';
+}
+
+// ------------------------------------------------------------------ ícones
+
+const Icon = ({ path, size = 18 }) => (
+  <svg
+    width={size}
+    height={size}
+    viewBox="0 0 24 24"
+    fill="none"
+    stroke="currentColor"
+    stroke-width="2"
+    stroke-linecap="round"
+    stroke-linejoin="round"
+    aria-hidden="true"
+  >
+    <path d={path} />
+  </svg>
+);
+
+const ICONS = {
+  up: 'M12 19V5M5 12l7-7 7 7',
+  down: 'M12 5v14M5 12l7 7 7-7',
+  check: 'M5 12l5 5L20 7',
+  edit: 'M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4',
+  trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
+  close: 'M6 6l12 12M18 6L6 18',
+  lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
+  eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z',
+  eyeOff: 'M3 3l18 18M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 3.9M6.5 6.6A17 17 0 002 12s4 7 10 7a10 10 0 004.2-.9M9.9 9.9a3 3 0 004.2 4.2',
+};
+
+// ------------------------------------------------------------------- app
+
+export function App({ store }) {
+  const state = useStoreState(store);
+  const [loginOpen, setLoginOpen] = useState(false);
+  const [toast, setToast] = useState(null);
+
+  useEffect(() => {
+    if (!toast) return undefined;
+    const timer = setTimeout(() => setToast(null), 5000);
+    return () => clearTimeout(timer);
+  }, [toast]);
+
+  /** Executa uma operação e mostra o erro, se houver. Devolve true se correu bem. */
+  const run = async (action) => {
+    try {
+      await action();
+      return true;
+    } catch (error) {
+      setToast({ id: Date.now(), message: messageFor(error) });
+      return false;
+    }
+  };
+
+  const ready = state.status === 'ready';
+
+  return (
+    <>
+      <header class="site-header">
+        <div class="wrap header-row">
+          <h1 class="wordmark">
+            <span class="flag" aria-hidden="true" />
+            Poll Position
+          </h1>
+          {ready &&
+            (state.isAdmin ? (
+              <button
+                class="btn btn-ghost-light"
+                aria-label="Sair do modo gestor"
+                onClick={() => store.adminLogout()}
+              >
+                Sair<span class="wide-only">&nbsp;do modo gestor</span>
+              </button>
+            ) : (
+              <button class="btn btn-ghost-light" onClick={() => setLoginOpen(true)}>
+                <Icon path={ICONS.lock} size={16} />
+                Gestor
+              </button>
+            ))}
+        </div>
+        <div class="checkers" aria-hidden="true" />
+      </header>
+
+      <main class="wrap">
+        {ready && state.mode === 'demo' && (
+          <p class="notice">
+            <strong>Modo de demonstração.</strong> A base de dados ainda não está configurada: o que
+            escreveres fica apenas neste browser. Password de gestor: <code>{DEMO_PASSWORD}</code>
+          </p>
+        )}
+        {ready && !state.connected && (
+          <p class="notice" role="status">
+            Sem ligação ao servidor. A tentar ligar…
+          </p>
+        )}
+
+        {state.status === 'loading' && <Loading />}
+        {state.status === 'error' && <LoadError kind={state.error} />}
+
+        {ready && state.isAdmin && <ManagerPanel state={state} store={store} run={run} />}
+
+        {ready && state.questions.length === 0 && (
+          <div class="empty">
+            <p class="empty-title">Ainda não há perguntas.</p>
+            <p>
+              {state.isAdmin
+                ? 'Escreve a primeira pergunta no painel acima.'
+                : 'Volta daqui a pouco — o gestor ainda não abriu nenhuma.'}
+            </p>
+          </div>
+        )}
+
+        {ready &&
+          state.questions.map((question, index) => (
+            <QuestionCard
+              key={question.id}
+              question={question}
+              isFirst={index === 0}
+              isLast={index === state.questions.length - 1}
+              state={state}
+              store={store}
+              run={run}
+            />
+          ))}
+
+        {ready && state.questions.length > 0 && (
+          <p class="footnote">
+            Cada pessoa tem {VOTES_PER_PERSON} votos por pergunta, um por resposta. Toca num voto
+            teu para o retirar.
+          </p>
+        )}
+      </main>
+
+      {loginOpen && <LoginDialog store={store} onClose={() => setLoginOpen(false)} />}
+
+      {toast && (
+        <div class="toast" role="alert" key={toast.id}>
+          <span>{toast.message}</span>
+          <button class="icon-btn" aria-label="Fechar aviso" onClick={() => setToast(null)}>
+            <Icon path={ICONS.close} size={16} />
+          </button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Loading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    const timer = setTimeout(() => setSlow(true), 8000);
+    return () => clearTimeout(timer);
+  }, []);
+  return (
+    <div class="empty" role="status">
+      <p class="empty-title">A carregar…</p>
+      {slow && <p>A ligação está a demorar mais do que o normal. Verifica a tua rede.</p>}
+    </div>
+  );
+}
+
+function LoadError({ kind }) {
+  return (
+    <div class="empty" role="alert">
+      <p class="empty-title">Não foi possível abrir as perguntas.</p>
+      <p>
+        {kind === 'rules'
+          ? 'A base de dados recusou a leitura: as regras de segurança ainda não foram publicadas (ver README).'
+          : 'Ocorreu um erro ao ligar à base de dados. Recarrega a página para tentar de novo.'}
+      </p>
+    </div>
+  );
+}
+
+// ---------------------------------------------------------------- gestor
+
+function LoginDialog({ store, onClose }) {
+  const dialog = useRef(null);
+  const [password, setPassword] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    dialog.current?.showModal();
+  }, []);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!password || busy) return;
+    setBusy(true);
+    setError('');
+    try {
+      if (await store.adminLogin(password)) {
+        onClose();
+        return;
+      }
+      setError('Password incorreta.');
+    } catch (err) {
+      console.error(err);
+      setError('Não foi possível verificar a password. Tenta outra vez.');
+    }
+    setBusy(false);
+  };
+
+  return (
+    <dialog ref={dialog} class="dialog" onClose={onClose} aria-labelledby="login-title">
+      <form onSubmit={submit}>
+        <h2 id="login-title">Modo gestor</h2>
+        <p class="muted">Introduz a password mestra para definir perguntas e gerir os votos.</p>
+        <label class="field">
+          <span>Password</span>
+          <input
+            type="password"
+            autocomplete="current-password"
+            value={password}
+            onInput={(event) => setPassword(event.currentTarget.value)}
+            aria-invalid={error ? 'true' : undefined}
+            aria-describedby={error ? 'login-error' : undefined}
+            autofocus
+          />
+        </label>
+        {error && (
+          <p class="field-error" id="login-error" role="alert">
+            {error}
+          </p>
+        )}
+        <div class="dialog-actions">
+          <button type="button" class="btn btn-ghost" onClick={() => dialog.current?.close()}>
+            Cancelar
+          </button>
+          <button type="submit" class="btn btn-primary" disabled={!password || busy}>
+            {busy ? 'A verificar…' : 'Entrar'}
+          </button>
+        </div>
+      </form>
+    </dialog>
+  );
+}
+
+function ManagerPanel({ state, store, run }) {
+  const [text, setText] = useState('');
+
+  const addQuestion = async (event) => {
+    event.preventDefault();
+    const value = text.trim();
+    if (!value) return;
+    // Limpa já o campo; se a escrita falhar, repõe o texto.
+    setText('');
+    if (!(await run(() => store.admin.addQuestion(value)))) setText((now) => now || value);
+  };
+
+  const modes = [
+    { value: 'always', label: 'Sempre visíveis', hint: 'Toda a gente vê a contagem em tempo real.' },
+    {
+      value: 'reveal',
+      label: 'Só depois de revelar',
+      hint: 'A contagem fica oculta até carregares em “Revelar votos” em cada pergunta.',
+    },
+  ];
+  const activeMode = modes.find((mode) => mode.value === state.votesMode);
+
+  return (
+    <section class="card manager" aria-labelledby="manager-title">
+      <h2 id="manager-title" class="manager-title">
+        <span class="badge">Modo gestor</span>
+      </h2>
+
+      <fieldset class="setting">
+        <legend>Visibilidade dos votos</legend>
+        <div class="segmented">
+          {modes.map((mode) => (
+            <label key={mode.value} class={mode.value === state.votesMode ? 'selected' : ''}>
+              <input
+                type="radio"
+                name="votes-mode"
+                value={mode.value}
+                checked={mode.value === state.votesMode}
+                onChange={() => run(() => store.admin.setVotesMode(mode.value))}
+              />
+              {mode.label}
+            </label>
+          ))}
+        </div>
+        <p class="muted small">{activeMode.hint}</p>
+      </fieldset>
+
+      <form class="setting" onSubmit={addQuestion}>
+        <label class="field">
+          <span>Nova pergunta</span>
+          <div class="inline-form">
+            <input
+              type="text"
+              value={text}
+              maxLength={MAX_QUESTION_LENGTH}
+              placeholder="Ex.: O que devemos melhorar no próximo trimestre?"
+              onInput={(event) => setText(event.currentTarget.value)}
+            />
+            <button type="submit" class="btn btn-primary" disabled={!text.trim()}>
+              Adicionar
+            </button>
+          </div>
+        </label>
+      </form>
+    </section>
+  );
+}
+
+// -------------------------------------------------------------- perguntas
+
+function QuestionCard({ question, isFirst, isLast, state, store, run }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(question.text);
+  const editInput = useRef(null);
+  const { isAdmin, votesMode } = state;
+  const titleId = `question-${question.id}`;
+
+  useEffect(() => {
+    if (editing) editInput.current?.focus();
+  }, [editing]);
+
+  const startEditing = () => {
+    setDraft(question.text);
+    setEditing(true);
+  };
+
+  const saveEdit = async (event) => {
+    event.preventDefault();
+    if (!draft.trim()) return;
+    if (await run(() => store.admin.editQuestion(question.id, draft))) setEditing(false);
+  };
+
+  const remove = () => {
+    if (window.confirm('Apagar esta pergunta, as respostas e os votos?')) {
+      run(() => store.admin.deleteQuestion(question.id));
+    }
+  };
+
+  return (
+    <section class="card question" aria-labelledby={titleId}>
+      {editing ? (
+        <form class="inline-form" onSubmit={saveEdit}>
+          <input
+            ref={editInput}
+            type="text"
+            aria-label="Texto da pergunta"
+            value={draft}
+            maxLength={MAX_QUESTION_LENGTH}
+            onInput={(event) => setDraft(event.currentTarget.value)}
+          />
+          <button type="submit" class="btn btn-primary" disabled={!draft.trim()}>
+            Guardar
+          </button>
+          <button type="button" class="btn btn-ghost" onClick={() => setEditing(false)}>
+            Cancelar
+          </button>
+        </form>
+      ) : (
+        <h2 id={titleId} class="question-title">
+          {question.text}
+        </h2>
+      )}
+
+      {isAdmin && !editing && (
+        <div class="toolbar" role="group" aria-label="Gerir pergunta">
+          {votesMode === 'reveal' && (
+            <button
+              class={question.revealed ? 'btn btn-ghost' : 'btn btn-primary'}
+              onClick={() => run(() => store.admin.setRevealed(question.id, !question.revealed))}
+            >
+              <Icon path={question.revealed ? ICONS.eyeOff : ICONS.eye} size={16} />
+              {question.revealed ? 'Ocultar votos' : 'Revelar votos'}
+            </button>
+          )}
+          <span class="toolbar-spacer" />
+          <button
+            class="icon-btn"
+            aria-label="Mover pergunta para cima"
+            disabled={isFirst}
+            onClick={() => run(() => store.admin.moveQuestion(question.id, -1))}
+          >
+            <Icon path={ICONS.up} />
+          </button>
+          <button
+            class="icon-btn"
+            aria-label="Mover pergunta para baixo"
+            disabled={isLast}
+            onClick={() => run(() => store.admin.moveQuestion(question.id, 1))}
+          >
+            <Icon path={ICONS.down} />
+          </button>
+          <button class="icon-btn" aria-label="Editar pergunta" onClick={startEditing}>
+            <Icon path={ICONS.edit} />
+          </button>
+          <button class="icon-btn icon-danger" aria-label="Apagar pergunta" onClick={remove}>
+            <Icon path={ICONS.trash} />
+          </button>
+        </div>
+      )}
+
+      <div class="question-meta">
+        <VotesLeft left={question.votesLeft} />
+        {!question.votesVisible && (
+          <span class="hidden-tag">
+            <Icon path={ICONS.eyeOff} size={14} />
+            Votos ocultos até serem revelados
+          </span>
+        )}
+      </div>
+
+      <AnswerList question={question} isAdmin={isAdmin} store={store} run={run} />
+      <AnswerForm question={question} store={store} run={run} />
+    </section>
+  );
+}
+
+function VotesLeft({ left }) {
+  let label = `Tens ${left} votos por usar`;
+  if (left === 1) label = 'Tens 1 voto por usar';
+  if (left <= 0) label = `Usaste os teus ${VOTES_PER_PERSON} votos`;
+  return (
+    <span class="votes-left">
+      <span class="dots" aria-hidden="true">
+        {Array.from({ length: VOTES_PER_PERSON }, (_, i) => (
+          <span key={i} class={i < left ? 'dot dot-on' : 'dot'} />
+        ))}
+      </span>
+      {label}
+    </span>
+  );
+}
+
+/** Anima as respostas quando mudam de posição na classificação. */
+function useReorderAnimation(listRef) {
+  const tops = useRef(new Map());
+  useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const still = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const next = new Map();
+    for (const item of list.children) {
+      const top = item.offsetTop;
+      const previous = tops.current.get(item.dataset.id);
+      next.set(item.dataset.id, top);
+      if (!still && previous !== undefined && previous !== top) {
+        item.animate(
+          [{ transform: `translateY(${previous - top}px)` }, { transform: 'none' }],
+          { duration: 320, easing: 'cubic-bezier(0.2, 0.8, 0.2, 1)' },
+        );
+      }
+    }
+    tops.current = next;
+  });
+}
+
+function AnswerList({ question, isAdmin, store, run }) {
+  const list = useRef(null);
+  useReorderAnimation(list);
+
+  if (question.answers.length === 0) {
+    return <p class="no-answers">Ainda sem respostas. Escreve a primeira!</p>;
+  }
+
+  const counted = question.answers.some((answer) => answer.votes !== null);
+
+  return (
+    <ol ref={list} class="answers">
+      {question.answers.map((answer, index) => {
+        const hasVotes = answer.votes > 0;
+        const pole = counted && index === 0 && hasVotes;
+        const share = hasVotes ? Math.round((answer.votes / question.maxVotes) * 100) : 0;
+        const outOfVotes = !answer.mine && question.votesLeft <= 0;
+        const action = answer.mine ? 'Retirar o meu voto' : 'Votar';
+        const count =
+          answer.votes === null ? '' : ` (${answer.votes} ${answer.votes === 1 ? 'voto' : 'votos'})`;
+
+        return (
+          <li
+            key={answer.id}
+            data-id={answer.id}
+            class={answer.mine ? 'answer answer-mine' : 'answer'}
+          >
+            {counted && (
+              <span class={pole ? 'position position-pole' : 'position'} aria-hidden="true">
+                {hasVotes ? `P${index + 1}` : '–'}
+              </span>
+            )}
+            <div class="answer-body">
+              <p class="answer-text">{answer.text}</p>
+              {counted && (
+                <div class="bar" aria-hidden="true">
+                  <span style={{ width: `${share}%` }} />
+                </div>
+              )}
+            </div>
+            <button
+              class="vote"
+              aria-pressed={answer.mine ? 'true' : 'false'}
+              aria-label={`${action}: ${answer.text}${count}`}
+              title={outOfVotes ? 'Já usaste todos os teus votos nesta pergunta' : action}
+              disabled={outOfVotes}
+              onClick={() => run(() => store.toggleVote(question.id, answer.id))}
+            >
+              <Icon path={answer.mine ? ICONS.check : ICONS.up} size={16} />
+              {answer.votes !== null ? (
+                <span>{answer.votes}</span>
+              ) : (
+                <span class="vote-text">{answer.mine ? 'Votado' : 'Votar'}</span>
+              )}
+            </button>
+            {isAdmin && (
+              <button
+                class="icon-btn icon-danger"
+                aria-label={`Apagar resposta: ${answer.text}`}
+                onClick={() => {
+                  if (window.confirm('Apagar esta resposta?')) {
+                    run(() => store.admin.deleteAnswer(question.id, answer.id));
+                  }
+                }}
+              >
+                <Icon path={ICONS.trash} size={16} />
+              </button>
+            )}
+          </li>
+        );
+      })}
+    </ol>
+  );
+}
+
+function AnswerForm({ question, store, run }) {
+  const [text, setText] = useState('');
+
+  const submit = async (event) => {
+    event.preventDefault();
+    const value = text.trim();
+    if (!value) return;
+    // Limpa já o campo (a resposta aparece de imediato na lista); se a escrita
+    // falhar, repõe o texto para não se perder.
+    setText('');
+    if (!(await run(() => store.addAnswer(question.id, value)))) setText((now) => now || value);
+  };
+
+  return (
+    <form class="inline-form answer-form" onSubmit={submit}>
+      <input
+        type="text"
+        aria-label={`A tua resposta a: ${question.text}`}
+        placeholder="Escreve a tua resposta…"
+        value={text}
+        maxLength={MAX_ANSWER_LENGTH}
+        onInput={(event) => setText(event.currentTarget.value)}
+      />
+      <button type="submit" class="btn btn-primary" disabled={!text.trim()}>
+        Enviar
+      </button>
+    </form>
+  );
+}

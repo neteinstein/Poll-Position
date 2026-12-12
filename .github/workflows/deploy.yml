@@ -1,0 +1,78 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+env:
+  # Variável (ou secret) do repositório com o URL da Realtime Database.
+  FIREBASE_DATABASE_URL: ${{ vars.FIREBASE_DATABASE_URL || secrets.FIREBASE_DATABASE_URL }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+
+      # O emulador da base de dados (usado nos testes) precisa de Java.
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 25
+
+      - run: npm ci
+
+      - name: Testar as regras de segurança
+        run: npm test
+
+      - name: Construir o site
+        env:
+          VITE_FIREBASE_DATABASE_URL: ${{ env.FIREBASE_DATABASE_URL }}
+        run: npm run build
+
+      # A password mestra só existe nos secrets: aqui é convertida numa chave
+      # e gravada nas regras da base de dados. Nunca entra no site publicado.
+      - name: Publicar as regras da base de dados
+        env:
+          ADMIN_PASSWORD: ${{ secrets.ADMIN_PASSWORD }}
+          FIREBASE_SERVICE_ACCOUNT: ${{ secrets.FIREBASE_SERVICE_ACCOUNT }}
+        run: |
+          if [ -z "$FIREBASE_DATABASE_URL" ]; then
+            echo "::notice::FIREBASE_DATABASE_URL não está definido: o site é publicado em modo de demonstração."
+          elif [ -z "$ADMIN_PASSWORD" ] || [ -z "$FIREBASE_SERVICE_ACCOUNT" ]; then
+            echo "::warning::Regras não publicadas: faltam os secrets ADMIN_PASSWORD e/ou FIREBASE_SERVICE_ACCOUNT."
+          else
+            npm run rules:deploy
+          fi
+
+      - uses: actions/configure-pages@v6
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v5
