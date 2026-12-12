@@ -1,44 +1,16 @@
 :root {
   color-scheme: light dark;
 
-  --bg: #f4f3ef;
-  --surface: #ffffff;
-  --ink: #16171b;
-  --muted: #62656d;
-  --line: #e2e0d9;
-  --field: #ffffff;
-  --accent: #cf2318;
-  --accent-hover: #b01c12;
-  --accent-ink: #ffffff;
-  --accent-soft: #fbe9e7;
-  --pole: #f4b400;
-  --pole-ink: #16171b;
-  --header: #16171b;
-  --header-ink: #ffffff;
+  /* As cores e formas de cada tema estão em themes.css. */
   --warn-bg: #fff4d6;
   --warn-ink: #5c4300;
-  --shadow: 0 1px 2px rgb(22 23 27 / 6%), 0 8px 24px -16px rgb(22 23 27 / 25%);
-
-  --radius: 14px;
   --font: system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --bg: #111215;
-    --surface: #1b1d22;
-    --ink: #f2f1ed;
-    --muted: #a4a7ae;
-    --line: #2e3138;
-    --field: #14161a;
-    --accent: #ff5b4d;
-    --accent-hover: #ff7669;
-    --accent-ink: #1d0906;
-    --accent-soft: #3a1b17;
-    --header: #08090a;
     --warn-bg: #3a2e0a;
     --warn-ink: #ffe08a;
-    --shadow: 0 1px 2px rgb(0 0 0 / 40%);
   }
 }
 
@@ -121,6 +93,7 @@ main.wrap {
   display: flex;
   align-items: center;
   gap: 10px;
+  font-family: var(--font-wordmark);
   font-size: 1.35rem;
   font-weight: 800;
   font-style: italic;
@@ -129,17 +102,8 @@ main.wrap {
   white-space: nowrap;
 }
 
-.flag {
-  width: 22px;
-  height: 22px;
-  border-radius: 4px;
-  background: repeating-conic-gradient(#fff 0 25%, var(--accent) 0 50%) 0 0 / 11px 11px;
-  transform: skewX(-8deg);
-}
-
-.checkers {
-  height: 8px;
-  background: repeating-conic-gradient(#fff 0 25%, #16171b 0 50%) 0 0 / 8px 8px;
+.mark {
+  flex: none;
 }
 
 /* ------------------------------------------------------------------ botões */
@@ -152,7 +116,7 @@ main.wrap {
   min-height: 44px;
   padding: 0 16px;
   border: 1px solid transparent;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: none;
   font-weight: 600;
   white-space: nowrap;
@@ -187,17 +151,17 @@ main.wrap {
 
 .btn-ghost-light {
   min-height: 40px;
-  border-color: rgb(255 255 255 / 30%);
+  border-color: var(--header-line);
   color: var(--header-ink);
   font-size: 0.9rem;
 }
 
 .btn-ghost-light:hover {
-  border-color: rgb(255 255 255 / 70%);
+  border-color: var(--header-line-hover);
 }
 
 .btn-ghost-light:focus-visible {
-  outline-color: #fff;
+  outline-color: var(--header-ink);
 }
 
 .icon-btn {
@@ -207,7 +171,7 @@ main.wrap {
   width: 40px;
   height: 40px;
   border: 0;
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: none;
   color: var(--muted);
   cursor: pointer;
@@ -237,7 +201,7 @@ input[type='password'] {
   min-height: 44px;
   padding: 0 14px;
   border: 1px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-control);
   background: var(--field);
 }
 
@@ -354,7 +318,7 @@ input[aria-invalid='true'] {
   grid-template-columns: 1fr 1fr;
   gap: 4px;
   padding: 4px;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--bg);
 }
 
@@ -364,7 +328,7 @@ input[aria-invalid='true'] {
   place-items: center;
   min-height: 40px;
   padding: 4px 10px;
-  border-radius: 9px;
+  border-radius: calc(var(--radius-row) - 3px);
   color: var(--muted);
   font-size: 0.925rem;
   font-weight: 600;
@@ -391,6 +355,57 @@ input[aria-invalid='true'] {
   outline-offset: 2px;
 }
 
+.theme-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+}
+
+.theme-option {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-row);
+  font-size: 0.925rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.theme-option.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent);
+}
+
+.theme-option input {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.theme-option:has(:focus-visible) {
+  outline: 3px solid var(--accent);
+  outline-offset: 2px;
+}
+
+/* Amostra com as cores do próprio tema (o data-theme está neste elemento). */
+.theme-chip {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  border: 1px solid rgb(127 127 127 / 30%);
+  border-radius: 10px;
+  background: var(--header);
+  color: var(--header-ink);
+}
+
 /* ---------------------------------------------------------------- perguntas */
 
 .question {
@@ -399,6 +414,7 @@ input[aria-invalid='true'] {
 }
 
 .question-title {
+  font-family: var(--font-title);
   font-size: 1.3rem;
   font-weight: 750;
   line-height: 1.3;
@@ -412,7 +428,7 @@ input[aria-invalid='true'] {
   align-items: center;
   gap: 4px;
   padding: 6px;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--bg);
 }
 
@@ -465,7 +481,7 @@ input[aria-invalid='true'] {
 .no-answers {
   padding: 18px;
   border: 1px dashed var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   color: var(--muted);
   text-align: center;
 }
@@ -486,7 +502,7 @@ input[aria-invalid='true'] {
   gap: 10px;
   padding: 10px 10px 10px 14px;
   border: 1px solid var(--line);
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--surface);
 }
 
@@ -549,7 +565,7 @@ input[aria-invalid='true'] {
   min-height: 44px;
   padding: 0 12px;
   border: 1px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-vote);
   background: var(--surface);
   font-weight: 700;
   font-variant-numeric: tabular-nums;
@@ -629,7 +645,7 @@ input[aria-invalid='true'] {
   max-width: 480px;
   margin: 0 auto;
   padding: 8px 8px 8px 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-row);
   background: var(--ink);
   color: var(--bg);
   box-shadow: 0 12px 32px -12px rgb(0 0 0 / 50%);
@@ -663,6 +679,10 @@ input[aria-invalid='true'] {
     display: none;
   }
 
+  .theme-grid {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
   /* "Revelar votos" ocupa a primeira linha; os ícones ficam por baixo, à direita. */
   .toolbar .btn {
     flex: 1 1 100%;
@@ -681,6 +701,15 @@ input[aria-invalid='true'] {
 
   .vote {
     min-width: 44px;
+  }
+
+  .theme-option {
+    gap: 8px;
+  }
+
+  .theme-chip {
+    width: 34px;
+    height: 34px;
   }
 }
 

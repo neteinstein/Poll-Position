@@ -2,7 +2,9 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
 import { DEMO_PASSWORD } from './db/demo-password.js';
 import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from './lib/limits.js';
+import { applyTheme, cachedThemeId, getTheme, THEMES } from './lib/themes.js';
 import { UserError } from './store.js';
+import { ThemeMark } from './theme-mark.jsx';
 
 function useStoreState(store) {
   const [state, setState] = useState(store.getState());
@@ -47,6 +49,13 @@ const ICONS = {
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z',
   eyeOff: 'M3 3l18 18M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 3.9M6.5 6.6A17 17 0 002 12s4 7 10 7a10 10 0 004.2-.9M9.9 9.9a3 3 0 004.2 4.2',
+  // Ícones de voto de cada tema (ver src/lib/themes.js).
+  target: 'M12 3a9 9 0 100 18 9 9 0 000-18zM12 8a4 4 0 100 8 4 4 0 000-8zM12 12h.01',
+  person: 'M12 4a4 4 0 100 8 4 4 0 000-8zM4.5 21a7.5 7.5 0 0115 0',
+  star: 'M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8L3.5 9.7l5.9-.9z',
+  box: 'M5 5h14v14H5z',
+  boxChecked: 'M5 5h14v14H5zM8.5 12.2l2.4 2.4 4.6-5',
+  bolt: 'M13 2L4.5 13.5H11L10 22l8.5-11.5H12z',
 };
 
 // ------------------------------------------------------------------- app
@@ -74,13 +83,19 @@ export function App({ store }) {
   };
 
   const ready = state.status === 'ready';
+  // Enquanto os dados não chegam, mantém o último tema visto neste browser.
+  const themeId = ready ? state.theme : cachedThemeId();
+
+  useEffect(() => {
+    applyTheme(themeId);
+  }, [themeId]);
 
   return (
     <>
       <header class="site-header">
         <div class="wrap header-row">
           <h1 class="wordmark">
-            <span class="flag" aria-hidden="true" />
+            <ThemeMark theme={themeId} />
             Poll Position
           </h1>
           {ready &&
@@ -90,7 +105,7 @@ export function App({ store }) {
                 aria-label="Sair do modo gestor"
                 onClick={() => store.adminLogout()}
               >
-                Sair<span class="wide-only">&nbsp;do modo gestor</span>
+                Sair<span class="wide-only">do modo gestor</span>
               </button>
             ) : (
               <button class="btn btn-ghost-light" onClick={() => setLoginOpen(true)}>
@@ -99,7 +114,7 @@ export function App({ store }) {
               </button>
             ))}
         </div>
-        <div class="checkers" aria-hidden="true" />
+        <div class="strip" aria-hidden="true" />
       </header>
 
       <main class="wrap">
@@ -305,6 +320,31 @@ function ManagerPanel({ state, store, run }) {
         <p class="muted small">{activeMode.hint}</p>
       </fieldset>
 
+      <fieldset class="setting">
+        <legend>Tema</legend>
+        <div class="theme-grid">
+          {THEMES.map((theme) => (
+            <label
+              key={theme.id}
+              class={theme.id === state.theme ? 'theme-option selected' : 'theme-option'}
+            >
+              <input
+                type="radio"
+                name="theme"
+                value={theme.id}
+                checked={theme.id === state.theme}
+                onChange={() => run(() => store.admin.setTheme(theme.id))}
+              />
+              <span class="theme-chip" data-theme={theme.id}>
+                <ThemeMark theme={theme.id} />
+              </span>
+              {theme.name}
+            </label>
+          ))}
+        </div>
+        <p class="muted small">O tema muda para toda a gente, no momento.</p>
+      </fieldset>
+
       <form class="setting" onSubmit={addQuestion}>
         <label class="field">
           <span>Nova pergunta</span>
@@ -428,7 +468,13 @@ function QuestionCard({ question, isFirst, isLast, state, store, run }) {
         )}
       </div>
 
-      <AnswerList question={question} isAdmin={isAdmin} store={store} run={run} />
+      <AnswerList
+        question={question}
+        theme={getTheme(state.theme)}
+        isAdmin={isAdmin}
+        store={store}
+        run={run}
+      />
       <AnswerForm question={question} store={store} run={run} />
     </section>
   );
@@ -473,7 +519,7 @@ function useReorderAnimation(listRef) {
   });
 }
 
-function AnswerList({ question, isAdmin, store, run }) {
+function AnswerList({ question, theme, isAdmin, store, run }) {
   const list = useRef(null);
   useReorderAnimation(list);
 
@@ -501,8 +547,12 @@ function AnswerList({ question, isAdmin, store, run }) {
             class={answer.mine ? 'answer answer-mine' : 'answer'}
           >
             {counted && (
-              <span class={pole ? 'position position-pole' : 'position'} aria-hidden="true">
-                {hasVotes ? `P${index + 1}` : '–'}
+              <span
+                class={pole ? 'position position-pole' : 'position'}
+                data-rank={hasVotes ? index + 1 : undefined}
+                aria-hidden="true"
+              >
+                {hasVotes ? theme.rank(index + 1) : '–'}
               </span>
             )}
             <div class="answer-body">
@@ -521,7 +571,7 @@ function AnswerList({ question, isAdmin, store, run }) {
               disabled={outOfVotes}
               onClick={() => run(() => store.toggleVote(question.id, answer.id))}
             >
-              <Icon path={answer.mine ? ICONS.check : ICONS.up} size={16} />
+              <Icon path={ICONS[answer.mine ? theme.votedIcon : theme.voteIcon]} size={16} />
               {answer.votes !== null ? (
                 <span>{answer.votes}</span>
               ) : (

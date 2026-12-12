@@ -1,0 +1,467 @@
+/*
+ * Temas. O tema ativo é o atributo data-theme do <html> (ver src/lib/themes.js).
+ *
+ * Cada tema define o mesmo conjunto de variáveis de cor, em claro e em escuro,
+ * seguido dos seus motivos: a faixa por baixo do cabeçalho, o lettering e o
+ * aspeto das posições na classificação. As variáveis estão em [data-theme] (e
+ * não só em :root) para o seletor de temas do gestor poder mostrar as cores de
+ * cada um.
+ */
+
+/* ------------------------------------------------------------------ corrida */
+
+:root,
+[data-theme='racing'] {
+  --bg: #f4f3ef;
+  --surface: #ffffff;
+  --ink: #16171b;
+  --muted: #62656d;
+  --line: #e2e0d9;
+  --field: #ffffff;
+  --accent: #cf2318;
+  --accent-hover: #b01c12;
+  --accent-ink: #ffffff;
+  --accent-soft: #fbe9e7;
+  --pole: #f4b400;
+  --pole-ink: #16171b;
+  --header: #16171b;
+  --header-ink: #ffffff;
+  --header-line: rgb(255 255 255 / 30%);
+  --header-line-hover: rgb(255 255 255 / 70%);
+  --shadow: 0 1px 2px rgb(22 23 27 / 6%), 0 8px 24px -16px rgb(22 23 27 / 25%);
+
+  --radius: 14px;
+  --radius-row: 12px;
+  --radius-control: 10px;
+  --radius-vote: 999px;
+  --font-wordmark: var(--font);
+  --font-title: var(--font);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root,
+  [data-theme='racing'] {
+    --bg: #111215;
+    --surface: #1b1d22;
+    --ink: #f2f1ed;
+    --muted: #a4a7ae;
+    --line: #2e3138;
+    --field: #14161a;
+    --accent: #ff5b4d;
+    --accent-hover: #ff7669;
+    --accent-ink: #1d0906;
+    --accent-soft: #3a1b17;
+    --pole: #f4b400;
+    --pole-ink: #16171b;
+    --header: #08090a;
+    --header-ink: #ffffff;
+    --shadow: 0 1px 2px rgb(0 0 0 / 40%);
+  }
+}
+
+.strip {
+  height: 8px;
+  background: repeating-conic-gradient(#fff 0 25%, #16171b 0 50%) 0 0 / 8px 8px;
+}
+
+.mark-racing {
+  border-radius: 4px;
+  transform: skewX(-8deg);
+}
+
+/* --------------------------------------------------------------------- alvo */
+
+[data-theme='bullseye'] {
+  --bg: #f1f4f8;
+  --surface: #ffffff;
+  --ink: #14213d;
+  --muted: #586376;
+  --line: #dbe2ec;
+  --field: #ffffff;
+  --accent: #d62839;
+  --accent-hover: #b51f2e;
+  --accent-ink: #ffffff;
+  --accent-soft: #fde9eb;
+  --pole: #ffc233;
+  --pole-ink: #14213d;
+  --header: #14213d;
+  --header-ink: #ffffff;
+
+  --radius: 18px;
+  --radius-row: 16px;
+  --radius-control: 999px;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='bullseye'] {
+    --bg: #0c1220;
+    --surface: #151d2e;
+    --ink: #eef2f8;
+    --muted: #9aa8bd;
+    --line: #27324a;
+    --field: #0f1626;
+    --accent: #ff5d6c;
+    --accent-hover: #ff7a86;
+    --accent-ink: #25060b;
+    --accent-soft: #3b1720;
+    --pole: #ffc233;
+    --pole-ink: #14213d;
+    --header: #070b14;
+    --header-ink: #ffffff;
+  }
+}
+
+/* Uma fila de pequenos alvos. */
+[data-theme='bullseye'] .strip {
+  height: 14px;
+  background:
+    radial-gradient(
+        circle closest-side,
+        #ffc233 0 26%,
+        #d62839 30% 60%,
+        #fff 64% 94%,
+        transparent 100%
+      )
+      50% 0 / 22px 14px repeat-x,
+    var(--header);
+}
+
+[data-theme='bullseye'] .wordmark {
+  font-style: normal;
+  letter-spacing: 0.08em;
+}
+
+[data-theme='bullseye'] input[type='text'],
+[data-theme='bullseye'] input[type='password'] {
+  padding: 0 18px;
+}
+
+[data-theme='bullseye'] .position {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  font-style: normal;
+}
+
+/* A resposta mais votada acerta "na mosca". */
+[data-theme='bullseye'] .position-pole {
+  border: 0;
+  background: radial-gradient(
+    circle closest-side,
+    var(--pole) 0 56%,
+    #fff 60% 76%,
+    #d62839 80%
+  );
+}
+
+/* ----------------------------------------------------------------- multidão */
+
+[data-theme='crowd'] {
+  --bg: #f6f3fb;
+  --surface: #ffffff;
+  --ink: #1f1633;
+  --muted: #645b77;
+  --line: #e4dcf2;
+  --field: #ffffff;
+  --accent: #6a3fd0;
+  --accent-hover: #5731b3;
+  --accent-ink: #ffffff;
+  --accent-soft: #efe8fd;
+  --pole: #ffb020;
+  --pole-ink: #1f1633;
+  --header: #2a1a4a;
+  --header-ink: #ffffff;
+
+  --radius: 20px;
+  --radius-row: 16px;
+  --radius-control: 14px;
+  --font-wordmark: ui-rounded, 'SF Pro Rounded', 'Nunito', var(--font);
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='crowd'] {
+    --bg: #120e1c;
+    --surface: #1c1630;
+    --ink: #f3effa;
+    --muted: #a79fba;
+    --line: #30284a;
+    --field: #150f24;
+    --accent: #a98bff;
+    --accent-hover: #bda6ff;
+    --accent-ink: #170b36;
+    --accent-soft: #2c2150;
+    --pole: #ffb020;
+    --pole-ink: #1f1633;
+    --header: #0c0816;
+    --header-ink: #ffffff;
+  }
+}
+
+/* Cabeças de uma plateia, vistas do palco. */
+[data-theme='crowd'] .strip {
+  height: 12px;
+  background:
+    radial-gradient(circle at 50% 100%, #ff7a59 0 7px, transparent 7.6px) 0 0 / 54px 12px repeat-x,
+    radial-gradient(circle at 50% 100%, #ffb020 0 6px, transparent 6.6px) 18px 0 / 54px 12px
+      repeat-x,
+    radial-gradient(circle at 50% 100%, #2ec4b6 0 6.5px, transparent 7.1px) 36px 0 / 54px 12px
+      repeat-x,
+    var(--header);
+}
+
+[data-theme='crowd'] .wordmark {
+  font-size: 1.45rem;
+  font-style: normal;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-theme='crowd'] .position {
+  font-style: normal;
+}
+
+[data-theme='crowd'] .position-pole {
+  border-radius: 999px;
+}
+
+/* -------------------------------------------------------------------- pódio */
+
+[data-theme='podium'] {
+  --bg: #f2f6f3;
+  --surface: #ffffff;
+  --ink: #10231c;
+  --muted: #55645d;
+  --line: #d9e4dd;
+  --field: #ffffff;
+  --accent: #0b7a57;
+  --accent-hover: #086446;
+  --accent-ink: #ffffff;
+  --accent-soft: #e1f3ec;
+  --pole: #e9b824;
+  --pole-ink: #10231c;
+  --header: #0c3327;
+  --header-ink: #ffffff;
+
+  --radius: 12px;
+  --radius-row: 10px;
+  --radius-control: 8px;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='podium'] {
+    --bg: #0b1511;
+    --surface: #13211b;
+    --ink: #eef5f1;
+    --muted: #98aaa1;
+    --line: #25382f;
+    --field: #0e1a15;
+    --accent: #3ecf9b;
+    --accent-hover: #63dbb0;
+    --accent-ink: #04231a;
+    --accent-soft: #143629;
+    --pole: #e9b824;
+    --pole-ink: #10231c;
+    --header: #06100c;
+    --header-ink: #ffffff;
+  }
+}
+
+/* Degraus de pódio: prata, ouro, bronze. */
+[data-theme='podium'] .strip {
+  height: 14px;
+  background:
+    linear-gradient(90deg, transparent 0 2px, #c3c9d1 2px 12px, transparent 12px) 0 100% / 42px 9px
+      repeat-x,
+    linear-gradient(90deg, transparent 0 14px, #e9b824 14px 24px, transparent 24px) 0 100% / 42px
+      14px repeat-x,
+    linear-gradient(90deg, transparent 0 26px, #cf8a4a 26px 36px, transparent 36px) 0 100% / 42px
+      6px repeat-x,
+    var(--header);
+}
+
+[data-theme='podium'] .wordmark {
+  font-style: normal;
+  letter-spacing: 0.05em;
+}
+
+/* Medalhas para os três primeiros. */
+[data-theme='podium'] .position {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 30px;
+  font-style: normal;
+}
+
+[data-theme='podium'] .position[data-rank='1'],
+[data-theme='podium'] .position[data-rank='2'],
+[data-theme='podium'] .position[data-rank='3'] {
+  border-radius: 999px;
+  color: #10231c;
+  box-shadow: inset 0 0 0 2px rgb(255 255 255 / 45%);
+}
+
+[data-theme='podium'] .position[data-rank='1'] {
+  background: #e9b824;
+}
+
+[data-theme='podium'] .position[data-rank='2'] {
+  background: #c3c9d1;
+}
+
+[data-theme='podium'] .position[data-rank='3'] {
+  background: #cf8a4a;
+}
+
+/* --------------------------------------------------------------------- urna */
+
+[data-theme='ballot'] {
+  --bg: #f5f2e9;
+  --surface: #fffdf7;
+  --ink: #1c2330;
+  --muted: #5b626e;
+  --line: #cfc9b8;
+  --field: #fffdf7;
+  --accent: #1d4ed8;
+  --accent-hover: #1a40b0;
+  --accent-ink: #ffffff;
+  --accent-soft: #e6ecfb;
+  --pole: #b42318;
+  --pole-ink: #ffffff;
+  --header: #fffdf7;
+  --header-ink: #1c2330;
+  --header-line: rgb(28 35 48 / 35%);
+  --header-line-hover: rgb(28 35 48 / 80%);
+  --shadow: 4px 4px 0 rgb(28 35 48 / 10%);
+
+  --radius: 4px;
+  --radius-row: 3px;
+  --radius-control: 3px;
+  --radius-vote: 3px;
+  --font-wordmark: Georgia, 'Times New Roman', serif;
+  --font-title: Georgia, 'Times New Roman', serif;
+}
+
+@media (prefers-color-scheme: dark) {
+  [data-theme='ballot'] {
+    --bg: #14171c;
+    --surface: #1c2027;
+    --ink: #ece9df;
+    --muted: #a3a8b2;
+    --line: #3a3f4a;
+    --field: #171a20;
+    --accent: #7aa2ff;
+    --accent-hover: #98b7ff;
+    --accent-ink: #0a1a44;
+    --accent-soft: #1d2a4d;
+    --pole: #ff8a7a;
+    --pole-ink: #2a0906;
+    --header: #1c2027;
+    --header-ink: #ece9df;
+    --header-line: rgb(236 233 223 / 35%);
+    --header-line-hover: rgb(236 233 223 / 80%);
+    --shadow: 4px 4px 0 rgb(0 0 0 / 35%);
+  }
+}
+
+/* O picotado de um boletim de voto. */
+[data-theme='ballot'] .strip {
+  height: 0;
+  border-bottom: 2px dashed var(--header-line);
+  background: none;
+}
+
+[data-theme='ballot'] .wordmark {
+  font-style: normal;
+  letter-spacing: 0;
+  text-transform: none;
+}
+
+[data-theme='ballot'] .card {
+  border-color: var(--ink);
+}
+
+[data-theme='ballot'] .position {
+  font-family: var(--font-title);
+  font-size: 1rem;
+  font-style: normal;
+}
+
+/* A mais votada leva um carimbo. */
+[data-theme='ballot'] .position-pole {
+  border: 2px solid var(--pole);
+  background: none;
+  color: var(--pole);
+  transform: rotate(-8deg);
+}
+
+/* --------------------------------------------------------------------- néon */
+
+/* Sempre escuro, como um placar. */
+[data-theme='neon'] {
+  color-scheme: dark;
+
+  --bg: #0a0a14;
+  --surface: #131326;
+  --ink: #f2f2ff;
+  --muted: #a3a3cc;
+  --line: #2a2a4d;
+  --field: #0d0d1c;
+  --accent: #00e0ff;
+  --accent-hover: #6cecff;
+  --accent-ink: #00222b;
+  --accent-soft: #0b2f3a;
+  --pole: #ff5cf4;
+  --pole-ink: #2b0028;
+  --header: #05050c;
+  --header-ink: #ffffff;
+  --header-line: rgb(255 255 255 / 30%);
+  --header-line-hover: rgb(255 255 255 / 70%);
+  --warn-bg: #3a2e0a;
+  --warn-ink: #ffe08a;
+  --shadow: 0 0 0 1px rgb(0 224 255 / 6%), 0 0 28px -10px rgb(0 224 255 / 45%);
+
+  --radius: 10px;
+  --radius-row: 8px;
+  --radius-control: 6px;
+  --radius-vote: 6px;
+  --font-wordmark: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+}
+
+[data-theme='neon'] .strip {
+  height: 4px;
+  background: linear-gradient(90deg, #ff5cf4, #00e0ff, #ff5cf4);
+  box-shadow: 0 0 18px rgb(0 224 255 / 70%);
+}
+
+.mark-neon {
+  filter: drop-shadow(2px 2px 0 #ff5cf4);
+}
+
+[data-theme='neon'] .wordmark {
+  font-style: normal;
+  letter-spacing: 0.1em;
+  text-shadow: 0 0 14px rgb(0 224 255 / 75%);
+}
+
+[data-theme='neon'] .position {
+  font-family: var(--font-wordmark);
+  font-style: normal;
+}
+
+[data-theme='neon'] .position-pole {
+  background: none;
+  color: var(--pole);
+  text-shadow: 0 0 10px var(--pole);
+}
+
+[data-theme='neon'] .bar span {
+  background: linear-gradient(90deg, #ff5cf4, #00e0ff);
+}
+
+[data-theme='neon'] .vote[aria-pressed='true'] {
+  box-shadow: 0 0 16px rgb(0 224 255 / 55%);
+}

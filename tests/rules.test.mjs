@@ -121,6 +121,16 @@ test('gestor: os dados são validados', async () => {
   await denied(adminUpdate({ 'pub/settings/outra': 1 }));
 });
 
+test('gestor: só o gestor escolhe o tema', async () => {
+  await denied(update({ 'pub/settings/theme': 'crowd' }));
+  await allowed(adminUpdate({ 'pub/settings/theme': 'crowd' }));
+  assert.equal((await read('pub/settings/theme')).body, 'crowd');
+  await denied(adminUpdate({ 'pub/settings/theme': 'Não é um tema!' }));
+  await denied(adminUpdate({ 'pub/settings/theme': 42 }));
+  await denied(adminUpdate({ 'pub/settings/theme': { id: 'crowd' } }));
+  await denied(adminUpdate({ 'pub/settings/theme': 'x'.repeat(21) }));
+});
+
 test('gestor: apagar uma pergunta limpa respostas, votos e carimbos', async () => {
   await allowed(vote(VOTER, 'q1', '0', 'a1'));
   await allowed(

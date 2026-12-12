@@ -5,6 +5,7 @@
 import { deriveAdminKey } from './lib/admin-key.js';
 import { identityFor, onIdentityChange, randomHex } from './lib/identity.js';
 import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from './lib/limits.js';
+import { getTheme } from './lib/themes.js';
 
 const ADMIN_SESSION_KEY = 'poll-position.admin';
 const SLOTS = Array.from({ length: VOTES_PER_PERSON }, (_, i) => String(i));
@@ -97,6 +98,7 @@ export function createStore(db) {
       mode: db.kind,
       connected,
       votesMode,
+      theme: getTheme(pub?.settings?.theme).id,
       isAdmin: adminKey !== null,
       questions,
     };
@@ -320,6 +322,10 @@ export function createStore(db) {
 
     setVotesMode(mode) {
       return adminUpdate({ 'pub/settings/votesMode': mode === 'reveal' ? 'reveal' : 'always' });
+    },
+
+    setTheme(id) {
+      return adminUpdate({ 'pub/settings/theme': getTheme(id).id });
     },
 
     setRevealed(id, revealed) {

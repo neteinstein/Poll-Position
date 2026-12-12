@@ -6,6 +6,13 @@
     <meta name="description" content="Perguntas, respostas e votos em tempo real." />
     <meta name="theme-color" content="#16171b" />
     <title>Poll Position</title>
+    <script>
+      // Aplica já o último tema visto neste browser, para a página não piscar ao abrir.
+      try {
+        var theme = localStorage.getItem('poll-position.theme');
+        if (/^[a-z]+$/.test(theme)) document.documentElement.dataset.theme = theme;
+      } catch (e) {}
+    </script>
     <link
       rel="icon"
       href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 4 4'%3E%3Crect width='4' height='4' fill='%23fff'/%3E%3Cpath d='M0 0h2v2H0zM2 2h2v2H2z' fill='%2316171b'/%3E%3C/svg%3E"

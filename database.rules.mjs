@@ -14,6 +14,7 @@
 //
 // Estrutura:
 //   /pub/settings/votesMode            "always" | "reveal"
+//   /pub/settings/theme                id do tema (src/lib/themes.js)
 //   /pub/questions/<qid>               { text, order, revealed }
 //   /pub/answers/<qid>/<aid>           { text, at }
 //   /votes/<qid>/<pid>/<0|1|2>         <aid>      (3 slots = 3 votos por pessoa)
@@ -69,6 +70,11 @@ export function buildRules(adminKey) {
         settings: {
           votesMode: {
             '.validate': `newData.val() === 'always' || newData.val() === 'reveal'`,
+          },
+          // Só o formato: os temas existentes são conhecidos pelo site, por isso
+          // acrescentar um tema não obriga a republicar as regras.
+          theme: {
+            '.validate': 'newData.isString() && newData.val().matches(/^[a-z]{2,20}$/)',
           },
           $other: { '.validate': false },
         },

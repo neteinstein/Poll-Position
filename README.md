@@ -8,6 +8,8 @@ Perguntas, respostas e votos em tempo real, para usar numa reunião ou evento.
   existem. Cada pessoa tem 3 votos por pergunta (um por resposta) e pode retirá-los.
 - **Gestor** — com a password mestra define as perguntas, apaga respostas e escolhe se os votos
   estão sempre visíveis ou só depois de carregar em "Revelar votos".
+- **Temas** — o gestor escolhe o aspeto do site (Corrida, Alvo, Multidão, Pódio, Urna ou Néon) e
+  a mudança aparece de imediato a toda a gente.
 - As respostas aparecem ordenadas por votos (por ordem de chegada enquanto os votos estão ocultos).
 
 ## Como funciona
@@ -49,7 +51,8 @@ Para **mudar a password**, altera o secret `ADMIN_PASSWORD` e volta a correr o w
 
 Se preferires não dar uma conta de serviço ao GitHub, publica as regras à mão: corre
 `ADMIN_PASSWORD='...' npm run rules:print` e cola o resultado em
-**Realtime Database → Regras** na consola Firebase (repete sempre que mudares a password).
+**Realtime Database → Regras** na consola Firebase (repete sempre que mudares a password ou que
+o ficheiro das regras for alterado).
 
 ## Desenvolvimento
 
@@ -62,6 +65,10 @@ npm run build    # gera o site em dist/
 
 Para o site local usar uma base de dados real, copia `.env.example` para `.env.local` e preenche
 o URL.
+
+Para acrescentar um tema: junta-o à lista em [`src/lib/themes.js`](src/lib/themes.js), define as
+cores e os motivos em [`src/themes.css`](src/themes.css) e o símbolo em
+[`src/theme-mark.jsx`](src/theme-mark.jsx).
 
 ## Limites a ter em conta
 
