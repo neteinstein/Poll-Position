@@ -9,7 +9,8 @@ const PARTICIPANT_OPS = {
 };
 
 const ADMIN_OPS = {
-  addQuestion: (poll, _, [text]) => poll.addQuestion(text),
+  addQuestion: (poll, _, [text, options]) => poll.addQuestion(text, options),
+  addChoice: (poll, _, [questionId, text]) => poll.addChoice(String(questionId), text),
   editQuestion: (poll, _, [id, text]) => poll.editQuestion(String(id), text),
   deleteQuestion: (poll, _, [id]) => poll.deleteQuestion(String(id)),
   moveQuestion: (poll, _, [id, direction]) => poll.moveQuestion(String(id), Number(direction)),

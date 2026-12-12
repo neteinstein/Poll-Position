@@ -7,7 +7,14 @@
 // Recebe `sql` com a interface de ctx.storage.sql (exec(query, ...binds)),
 // o que permite testar este ficheiro em Node com node:sqlite.
 
-import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from '../src/lib/limits.js';
+import {
+  CHOICE_DEFAULT_VOTES,
+  MAX_ANSWER_LENGTH,
+  MAX_CHOICES,
+  MAX_QUESTION_LENGTH,
+  MIN_CHOICES,
+  VOTES_PER_PERSON,
+} from '../src/lib/limits.js';
 import { getTheme } from '../src/lib/themes.js';
 
 /** Erro com uma mensagem pensada para ser mostrada a quem usa o site. */
@@ -24,6 +31,32 @@ const SCHEMA = [
      PRIMARY KEY (question_id, voter, answer_id))`,
 ];
 
+// Colunas acrescentadas depois da primeira versão. O SQLite não tem
+// "ADD COLUMN IF NOT EXISTS", por isso cada uma só é criada se faltar.
+//   questions.kind        'open' (respostas livres) | 'choice' (opções do gestor)
+//   questions.vote_limit  votos por pessoa nessa pergunta (1 a VOTES_PER_PERSON)
+const ADDED_COLUMNS = [
+  ['questions', 'kind', `TEXT NOT NULL DEFAULT 'open'`],
+  ['questions', 'vote_limit', `INTEGER NOT NULL DEFAULT ${VOTES_PER_PERSON}`],
+];
+
+function migrate(sql) {
+  for (const statement of SCHEMA) sql.exec(statement);
+  for (const [table, column, definition] of ADDED_COLUMNS) {
+    const found = sql.exec(`SELECT name FROM pragma_table_info('${table}') WHERE name = ?`, column);
+    if (found.toArray().length === 0) {
+      sql.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`);
+    }
+  }
+}
+
+const kindOf = (value) => (value === 'choice' ? 'choice' : 'open');
+
+/** Votos por pessoa: um inteiro de 1 a VOTES_PER_PERSON, ou `fallback` se não for válido. */
+function voteLimitOf(value, fallback = VOTES_PER_PERSON) {
+  return Number.isInteger(value) && value >= 1 && value <= VOTES_PER_PERSON ? value : fallback;
+}
+
 function newId() {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
@@ -36,24 +69,50 @@ function clean(text, max, emptyMessage, tooLongMessage) {
   return value;
 }
 
+function cleanChoice(text) {
+  return clean(
+    text,
+    MAX_ANSWER_LENGTH,
+    'Escreve a opção.',
+    `Cada opção pode ter no máximo ${MAX_ANSWER_LENGTH} caracteres.`,
+  );
+}
+
+/** As opções de uma pergunta de escolha: limpas, sem vazias nem repetidas. */
+function cleanChoices(list) {
+  const filled = (Array.isArray(list) ? list : []).filter((text) => String(text ?? '').trim());
+  if (filled.length < MIN_CHOICES) throw new UserError(`Indica pelo menos ${MIN_CHOICES} opções.`);
+  if (filled.length > MAX_CHOICES) {
+    throw new UserError(`Uma pergunta pode ter no máximo ${MAX_CHOICES} opções.`);
+  }
+  const choices = filled.map(cleanChoice);
+  if (new Set(choices.map((choice) => choice.toLowerCase())).size !== choices.length) {
+    throw new UserError('Há opções repetidas.');
+  }
+  return choices;
+}
+
 export class PollState {
   constructor(sql, now = () => Date.now()) {
     this.sql = sql;
     this.now = now;
-    for (const statement of SCHEMA) sql.exec(statement);
+    migrate(sql);
 
     this.settings = { votesMode: 'always', theme: getTheme().id };
     for (const { key, value } of sql.exec('SELECT key, value FROM settings').toArray()) {
       this.settings[key] = value;
     }
-    /** @type {Map<string, {id, text, order, revealed, answers: Map, votes: Map<string, Set<string>>}>} */
+    /** @type {Map<string, {id, text, order, revealed, kind, voteLimit, answers: Map, votes: Map<string, Set<string>>}>} */
     this.questions = new Map();
-    for (const row of sql.exec('SELECT id, text, ord, revealed FROM questions').toArray()) {
+    const questions = sql.exec('SELECT id, text, ord, revealed, kind, vote_limit FROM questions');
+    for (const row of questions.toArray()) {
       this.questions.set(row.id, {
         id: row.id,
         text: row.text,
         order: row.ord,
         revealed: row.revealed === 1,
+        kind: kindOf(row.kind),
+        voteLimit: voteLimitOf(row.vote_limit),
         answers: new Map(),
         votes: new Map(), // voter -> Set(answerId)
       });
@@ -77,19 +136,27 @@ export class PollState {
 
   // --------------------------------------------------------- participantes
 
+  /** Resposta de um participante a uma pergunta de respostas livres. */
   addAnswer(questionId, text) {
     const question = this.question(questionId);
+    if (question.kind === 'choice') {
+      throw new UserError('Nesta pergunta só se pode votar nas opções que existem.');
+    }
     const value = clean(
       text,
       MAX_ANSWER_LENGTH,
       'Escreve a resposta.',
       `A resposta não pode ter mais de ${MAX_ANSWER_LENGTH} caracteres.`,
     );
-    const answer = { id: newId(), text: value, at: this.now() };
+    this.insertAnswer(question, value, this.now());
+  }
+
+  insertAnswer(question, text, at) {
+    const answer = { id: newId(), text, at };
     this.sql.exec(
       'INSERT INTO answers (id, question_id, text, at) VALUES (?, ?, ?, ?)',
       answer.id,
-      questionId,
+      question.id,
       answer.text,
       answer.at,
     );
@@ -113,8 +180,13 @@ export class PollState {
       if (mine.size === 0) question.votes.delete(voter);
       return;
     }
-    if (mine.size >= VOTES_PER_PERSON) {
-      throw new UserError(`Já usaste os teus ${VOTES_PER_PERSON} votos nesta pergunta.`);
+    if (mine.size >= question.voteLimit) {
+      if (question.voteLimit > 1) {
+        throw new UserError(`Já usaste os teus ${question.voteLimit} votos nesta pergunta.`);
+      }
+      // Com um só voto, escolher outra resposta muda o voto.
+      this.sql.exec('DELETE FROM votes WHERE question_id = ? AND voter = ?', questionId, voter);
+      mine.clear();
     }
     this.sql.exec(
       'INSERT INTO votes (question_id, voter, answer_id) VALUES (?, ?, ?)',
@@ -128,17 +200,63 @@ export class PollState {
 
   // ---------------------------------------------------------------- gestor
 
-  addQuestion(text) {
+  /**
+   * Cria uma pergunta. Com `kind: 'choice'` as respostas são as `choices`
+   * escritas pelo gestor e os participantes só votam. `voteLimit` é o número
+   * de votos por pessoa nessa pergunta.
+   */
+  addQuestion(text, options) {
     const value = clean(
       text,
       MAX_QUESTION_LENGTH,
       'Escreve a pergunta.',
       `A pergunta não pode ter mais de ${MAX_QUESTION_LENGTH} caracteres.`,
     );
+    const kind = kindOf(options?.kind);
+    const isChoice = kind === 'choice';
+    const voteLimit = voteLimitOf(options?.voteLimit, isChoice ? CHOICE_DEFAULT_VOTES : VOTES_PER_PERSON);
+    // Valida tudo antes de escrever, para não ficar uma pergunta a meio.
+    const choices = isChoice ? cleanChoices(options?.choices) : [];
+
     const order = Math.max(0, ...[...this.questions.values()].map((q) => q.order)) + 1;
-    const id = newId();
-    this.sql.exec('INSERT INTO questions (id, text, ord, revealed) VALUES (?, ?, ?, 0)', id, value, order);
-    this.questions.set(id, { id, text: value, order, revealed: false, answers: new Map(), votes: new Map() });
+    const question = {
+      id: newId(),
+      text: value,
+      order,
+      revealed: false,
+      kind,
+      voteLimit,
+      answers: new Map(),
+      votes: new Map(),
+    };
+    this.sql.exec(
+      'INSERT INTO questions (id, text, ord, revealed, kind, vote_limit) VALUES (?, ?, ?, 0, ?, ?)',
+      question.id,
+      question.text,
+      question.order,
+      question.kind,
+      question.voteLimit,
+    );
+    this.questions.set(question.id, question);
+    // Um milissegundo entre opções mantém-nas pela ordem em que foram escritas.
+    const at = this.now();
+    choices.forEach((choice, index) => this.insertAnswer(question, choice, at + index));
+  }
+
+  /** Acrescenta uma opção a uma pergunta de escolha. */
+  addChoice(questionId, text) {
+    const question = this.question(questionId);
+    if (question.kind !== 'choice') {
+      throw new UserError('Esta pergunta aceita respostas livres: não tem opções.');
+    }
+    if (question.answers.size >= MAX_CHOICES) {
+      throw new UserError(`Uma pergunta pode ter no máximo ${MAX_CHOICES} opções.`);
+    }
+    const value = cleanChoice(text);
+    const taken = new Set([...question.answers.values()].map((answer) => answer.text.toLowerCase()));
+    if (taken.has(value.toLowerCase())) throw new UserError('Essa opção já existe.');
+    const last = Math.max(0, ...[...question.answers.values()].map((answer) => answer.at));
+    this.insertAnswer(question, value, Math.max(this.now(), last + 1));
   }
 
   editQuestion(id, text) {
@@ -226,6 +344,11 @@ export class PollState {
       const votesVisible = votesMode === 'always' || question.revealed;
       const withCounts = votesVisible || isAdmin;
       const mine = (voter && question.votes.get(voter)) || new Set();
+      // Com opções fixas não há mais votos úteis do que opções.
+      const voteLimit =
+        question.kind === 'choice'
+          ? Math.max(1, Math.min(question.voteLimit, question.answers.size))
+          : question.voteLimit;
 
       const counts = new Map();
       if (withCounts) {
@@ -253,7 +376,9 @@ export class PollState {
         votesVisible,
         answers,
         maxVotes: withCounts ? Math.max(0, ...counts.values()) : null,
-        votesLeft: VOTES_PER_PERSON - mine.size,
+        kind: question.kind,
+        voteLimit,
+        votesLeft: Math.max(0, voteLimit - mine.size),
       };
     });
 

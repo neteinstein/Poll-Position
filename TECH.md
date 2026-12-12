@@ -56,12 +56,15 @@ flowchart LR
 | Table | Columns |
 | --- | --- |
 | `settings` | `key`, `value` — `votesMode` (`always` / `reveal`) and `theme` |
-| `questions` | `id`, `text`, `ord`, `revealed` |
+| `questions` | `id`, `text`, `ord`, `revealed`, `kind` (`open` / `choice`), `vote_limit` (1–3) |
 | `answers` | `id`, `question_id`, `text`, `at` |
 | `votes` | `question_id`, `voter`, `answer_id` (primary key over all three) |
 
 Every operation writes to SQLite first and then updates memory. Building what each person sees
 never reads SQLite, so rows are only read when the object wakes up.
+
+Columns added after the first version (`kind`, `vote_limit`) are created when the object wakes
+up, if they're missing — so a poll that already has data upgrades in place.
 
 ### Protocol
 
@@ -84,15 +87,21 @@ The browser reconnects with backoff, and right away when the tab or the network 
 ### Rules the server enforces
 
 - **Votes** — each browser has a random 128-bit id kept in `localStorage` and known only to the
-  server. The server allows at most 3 votes per id per question, one per answer.
+  server. The server allows one vote per answer, up to the question's limit (1 to 3, chosen by
+  the manager when creating it; 3 unless they say otherwise). With a limit of 1, voting for
+  another answer moves the vote.
+- **Pre-defined options** — a `choice` question is created together with its 2 to 12 options.
+  Only the manager can add or delete options; participants can only vote. An `open` question
+  takes answers from anyone.
 - **Hidden votes** — while a question isn't revealed, participants get `votes: null` and the
   list in arrival order. The manager gets the counts, in the same order, without a ranking.
 - **Manager** — the password is compared with `ADMIN_PASSWORD` in constant time. A correct
   password returns a session token, `HMAC-SHA256(password, fixed label)`, kept in that tab's
   `sessionStorage`. Changing the password invalidates every token. Wrong attempts wait 1 s.
-- **Input** — questions up to 300 characters, answers up to 280, messages up to 4 KB.
+- **Input** — questions up to 300 characters, answers and options up to 280, messages up to 8 KB.
 
-Without logins, "a person" is a browser: another browser or a private window gets 3 new votes.
+Without logins, "a person" is a browser: another browser or a private window gets a fresh set
+of votes.
 
 ## Requirements
 

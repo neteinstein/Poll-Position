@@ -174,7 +174,9 @@ export function createStore(url = defaultUrl()) {
     adminLogin,
     adminLogout,
     admin: {
-      addQuestion: (text) => op('addQuestion', text),
+      /** options: { kind: 'open' | 'choice', choices: string[], voteLimit: 1–3 } */
+      addQuestion: (text, options = {}) => op('addQuestion', text, options),
+      addChoice: (questionId, text) => op('addChoice', questionId, text),
       editQuestion: (id, text) => op('editQuestion', id, text),
       deleteQuestion: (id) => op('deleteQuestion', id),
       moveQuestion: (id, direction) => op('moveQuestion', id, direction),

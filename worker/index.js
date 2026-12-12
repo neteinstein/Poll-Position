@@ -18,7 +18,8 @@ import { runOp } from './ops.js';
 import { PollState, UserError } from './poll.js';
 
 const VOTER_PATTERN = /^[0-9a-f]{32}$/;
-const MAX_MESSAGE_BYTES = 4096;
+// Folga para uma pergunta com o máximo de opções, todas no tamanho máximo.
+const MAX_MESSAGE_BYTES = 8192;
 const BROADCAST_DELAY_MS = 80;
 
 export default {
