@@ -2,7 +2,7 @@
 
 Perguntas, respostas e votos em tempo real, para usar numa reunião ou evento.
 
-**Site:** https://neteinstein.github.io/Poll-Position/
+**Site:** https://poll-position.pedrovicente.pt
 
 - **Participantes** — quem abrir o URL vê as perguntas, escreve respostas e vota nas que já
   existem. Cada pessoa tem 3 votos por pergunta (um por resposta) e pode retirá-los.
@@ -14,57 +14,60 @@ Perguntas, respostas e votos em tempo real, para usar numa reunião ou evento.
 
 ## Como funciona
 
+Tudo vive numa conta Cloudflare (plano gratuito):
+
 | Peça | Onde |
 | --- | --- |
-| Site estático (Vite + Preact) | GitHub Pages, publicado pelo workflow `Deploy` |
-| Dados partilhados | Firebase Realtime Database |
-| Password mestra | Secret `ADMIN_PASSWORD` do repositório |
+| Site estático (Vite + Preact) | Assets do Worker `poll-position` |
+| Servidor | Worker ([`worker/index.js`](worker/index.js)) |
+| Dados | Um Durable Object com SQLite ([`worker/poll.js`](worker/poll.js)) |
+| Password mestra | Secret `ADMIN_PASSWORD` do Worker |
+| Domínio | `poll-position.pedrovicente.pt` (custom domain do Worker) |
 
-Não há logins. O que cada pessoa pode fazer é garantido pelas regras de segurança da base de
-dados ([`database.rules.mjs`](database.rules.mjs)), não pelo código do site.
+Cada browser abre um WebSocket para o Durable Object, que guarda a sondagem e envia a cada
+pessoa, em tempo real, só o que ela pode ver. Todas as regras são aplicadas no servidor:
 
-A password mestra nunca aparece no repositório nem no site publicado. No deploy, o CI/CD
-converte-a numa chave (PBKDF2) e grava essa chave nas regras da base de dados, que não são
-públicas. Quando o gestor escreve a password, o browser calcula a mesma chave e a base de dados
-confirma se está certa.
+- **Votos** — cada browser tem uma identificação aleatória que só o servidor conhece; o servidor
+  garante os 3 votos por pergunta.
+- **Votos ocultos** — enquanto não são revelados, a contagem nunca sai do servidor para os
+  participantes. O gestor vê-a (sem classificação, na mesma ordem que os outros veem).
+- **Gestor** — a password é comparada no servidor com o secret `ADMIN_PASSWORD`. Quem acerta
+  recebe um token de sessão (válido nesse separador) que deixa de valer quando a password muda.
 
 ## Configuração (uma vez)
 
-Sem base de dados configurada o site funciona em **modo de demonstração**: os dados ficam só no
-browser de cada pessoa e a password de gestor é `demo`. Para o ligar a uma base de dados real:
+1. Na Cloudflare, em **Manage account → Account API tokens**, cria um token com o modelo
+   **Edit Cloudflare Workers** para a conta onde está o domínio `pedrovicente.pt`.
+2. No GitHub, em **Settings → Secrets and variables → Actions**, cria os secrets:
 
-1. Na [consola Firebase](https://console.firebase.google.com/), cria um projeto e, em
-   **Build → Realtime Database**, cria a base de dados em **modo bloqueado**. Copia o URL
-   (ex.: `https://o-teu-projeto-default-rtdb.europe-west1.firebasedatabase.app`).
-2. Em **Definições do projeto → Contas de serviço**, gera uma nova chave privada (ficheiro JSON).
-3. No GitHub, em **Settings → Secrets and variables → Actions**, cria:
+   | Nome | Valor |
+   | --- | --- |
+   | `CLOUDFLARE_API_TOKEN` | o token do passo 1 |
+   | `CLOUDFLARE_ACCOUNT_ID` | o Account ID (aparece no painel da Cloudflare) |
+   | `ADMIN_PASSWORD` | a password mestra (de preferência com 12+ caracteres) |
 
-   | Tipo | Nome | Valor |
-   | --- | --- | --- |
-   | Variable | `FIREBASE_DATABASE_URL` | o URL do passo 1 |
-   | Secret | `ADMIN_PASSWORD` | a password mestra (mínimo 8 caracteres) |
-   | Secret | `FIREBASE_SERVICE_ACCOUNT` | o conteúdo do JSON do passo 2 |
+3. Em **Actions → Deploy → Run workflow**, corre o workflow (ou faz push para o `main`).
 
-4. Em **Actions → Deploy → Run workflow**, corre o workflow.
+O primeiro deploy cria o Worker, o Durable Object e o domínio `poll-position.pedrovicente.pt`
+(o certificado pode demorar alguns minutos). Para **mudar a password**, altera o secret
+`ADMIN_PASSWORD` e volta a correr o workflow — ou, sem GitHub, `npx wrangler secret put
+ADMIN_PASSWORD`.
 
-Para **mudar a password**, altera o secret `ADMIN_PASSWORD` e volta a correr o workflow.
-
-Se preferires não dar uma conta de serviço ao GitHub, publica as regras à mão: corre
-`ADMIN_PASSWORD='...' npm run rules:print` e cola o resultado em
-**Realtime Database → Regras** na consola Firebase (repete sempre que mudares a password ou que
-o ficheiro das regras for alterado).
+Em alternativa ao GitHub Actions, podes ligar o repositório em **Workers & Pages → Create →
+Import a repository** (comando de build `npm run build`, deploy `npx wrangler deploy`) e definir
+`ADMIN_PASSWORD` em **Settings → Variables and Secrets** do Worker.
 
 ## Desenvolvimento
 
 ```bash
 npm install
-npm run dev      # site local em modo de demonstração
-npm test         # testa as regras de segurança no emulador (precisa de Java)
+cp .dev.vars.example .dev.vars   # password de gestor local
+npm run dev      # site + servidor + dados locais em http://localhost:8787
+npm test         # testa a lógica do servidor (SQLite do Node)
 npm run build    # gera o site em dist/
 ```
 
-Para o site local usar uma base de dados real, copia `.env.example` para `.env.local` e preenche
-o URL.
+Os dados locais ficam em `.wrangler/` e não tocam nos dados publicados.
 
 Para acrescentar um tema: junta-o à lista em [`src/lib/themes.js`](src/lib/themes.js), define as
 cores e os motivos em [`src/themes.css`](src/themes.css) e o símbolo em
@@ -72,7 +75,10 @@ cores e os motivos em [`src/themes.css`](src/themes.css) e o símbolo em
 
 ## Limites a ter em conta
 
+- Plano gratuito da Cloudflare: 100 000 pedidos por dia ao Worker (repõe à meia-noite UTC) e,
+  no Durable Object, 5 milhões de linhas lidas e 100 000 escritas por dia, 5 GB no total. Cada
+  voto ou resposta é uma escrita; as leituras só acontecem quando o objeto acorda, porque o
+  estado fica em memória.
 - Sem logins, "uma pessoa" é um browser: quem abrir o site noutro browser ou em modo privado
   volta a ter 3 votos.
-- Enquanto os votos estão ocultos, ninguém vê a contagem — nem o gestor — até serem revelados.
 - Qualquer pessoa com o URL pode escrever respostas; o gestor pode apagá-las.

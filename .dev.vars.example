@@ -1,0 +1,2 @@
+# Copia para .dev.vars para usar o modo gestor no site local (npm run dev).
+ADMIN_PASSWORD=uma-password-local
