@@ -1,84 +1,99 @@
-# Poll Position
+<div align="center">
 
-Perguntas, respostas e votos em tempo real, para usar numa reunião ou evento.
+# 🏁 Poll Position
 
-**Site:** https://poll-position.pedrovicente.pt
+### Live questions, answers and votes for your next meeting or event
 
-- **Participantes** — quem abrir o URL vê as perguntas, escreve respostas e vota nas que já
-  existem. Cada pessoa tem 3 votos por pergunta (um por resposta) e pode retirá-los.
-- **Gestor** — com a password mestra define as perguntas, apaga respostas e escolhe se os votos
-  estão sempre visíveis ou só depois de carregar em "Revelar votos".
-- **Temas** — o gestor escolhe o aspeto do site (Corrida, Alvo, Multidão, Pódio, Urna ou Néon) e
-  a mudança aparece de imediato a toda a gente.
-- As respostas aparecem ordenadas por votos (por ordem de chegada enquanto os votos estão ocultos).
+Ask the room a question, let everyone write answers and vote on the best ones —
+and watch the ranking change in real time.
 
-## Como funciona
+[![Website](https://img.shields.io/badge/visit-poll--position.pedrovicente.pt-0e7490?style=for-the-badge&logo=googlechrome&logoColor=white)](https://poll-position.pedrovicente.pt)
 
-Tudo vive numa conta Cloudflare (plano gratuito):
+[![Deploy](https://img.shields.io/github/actions/workflow/status/neteinstein/Poll-Position/deploy.yml?branch=main&style=flat-square&label=deploy&logo=cloudflareworkers&logoColor=white)](https://github.com/neteinstein/Poll-Position/actions/workflows/deploy.yml)
+[![Last commit](https://img.shields.io/github/last-commit/neteinstein/Poll-Position?style=flat-square&color=f59e0b)](https://github.com/neteinstein/Poll-Position/commits/main)
 
-| Peça | Onde |
-| --- | --- |
-| Site estático (Vite + Preact) | Assets do Worker `poll-position` |
-| Servidor | Worker ([`worker/index.js`](worker/index.js)) |
-| Dados | Um Durable Object com SQLite ([`worker/poll.js`](worker/poll.js)) |
-| Password mestra | Secret `ADMIN_PASSWORD` do Worker |
-| Domínio | `poll-position.pedrovicente.pt` (custom domain do Worker) |
+![Preact](https://img.shields.io/badge/Preact-11-673AB8?style=flat-square&logo=preact&logoColor=white)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&logo=vite&logoColor=white)
+![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-F38020?style=flat-square&logo=cloudflare&logoColor=white)
+![Durable Objects](https://img.shields.io/badge/Durable%20Objects-SQLite-003B57?style=flat-square&logo=sqlite&logoColor=white)
+![Language](https://img.shields.io/badge/🇵🇹%20PT-interface-0e7490?style=flat-square)
 
-Cada browser abre um WebSocket para o Durable Object, que guarda a sondagem e envia a cada
-pessoa, em tempo real, só o que ela pode ver. Todas as regras são aplicadas no servidor:
+<br />
 
-- **Votos** — cada browser tem uma identificação aleatória que só o servidor conhece; o servidor
-  garante os 3 votos por pergunta.
-- **Votos ocultos** — enquanto não são revelados, a contagem nunca sai do servidor para os
-  participantes. O gestor vê-a (sem classificação, na mesma ordem que os outros veem).
-- **Gestor** — a password é comparada no servidor com o secret `ADMIN_PASSWORD`. Quem acerta
-  recebe um token de sessão (válido nesse separador) que deixa de valer quando a password muda.
+<a href="https://poll-position.pedrovicente.pt">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/readme/home-dark.webp" />
+    <img src=".github/readme/home-light.webp" alt="A question with five answers ranked by votes, the leader marked P1" width="900" />
+  </picture>
+</a>
 
-## Configuração (uma vez)
+</div>
 
-1. Na Cloudflare, em **Manage account → Account API tokens**, cria um token com o modelo
-   **Edit Cloudflare Workers** para a conta onde está o domínio `pedrovicente.pt`.
-2. No GitHub, em **Settings → Secrets and variables → Actions**, cria os secrets:
+---
 
-   | Nome | Valor |
-   | --- | --- |
-   | `CLOUDFLARE_API_TOKEN` | o token do passo 1 |
-   | `CLOUDFLARE_ACCOUNT_ID` | o Account ID (aparece no painel da Cloudflare) |
-   | `ADMIN_PASSWORD` | a password mestra (de preferência com 12+ caracteres) |
+## ✨ What's inside
 
-3. Em **Actions → Deploy → Run workflow**, corre o workflow (ou faz push para o `main`).
+|     |                       |                                                                                    |
+| --- | --------------------- | ---------------------------------------------------------------------------------- |
+| 🙋  | **Participants**      | Open the link, write answers and vote — no sign-up, no app to install              |
+| 🗳️  | **Three votes each**  | One per answer, per question — tap a vote again to take it back                    |
+| 🏆  | **Live ranking**      | Answers reorder as the votes come in, with a bar for every answer                  |
+| 🙈  | **Hidden votes**      | Keep the count secret until you press “Revelar votos” — only the manager sees it   |
+| 🔐  | **Manager mode**      | One master password to add, edit, reorder and delete questions and answers         |
+| 🎨  | **Six themes**        | Racing, Bullseye, Crowd, Podium, Ballot and Neon — switched live for everyone      |
 
-O primeiro deploy cria o Worker, o Durable Object e o domínio `poll-position.pedrovicente.pt`
-(o certificado pode demorar alguns minutos). Para **mudar a password**, altera o secret
-`ADMIN_PASSWORD` e volta a correr o workflow — ou, sem GitHub, `npx wrangler secret put
-ADMIN_PASSWORD`.
+## 📸 A quick tour
 
-Em alternativa ao GitHub Actions, podes ligar o repositório em **Workers & Pages → Create →
-Import a repository** (comando de build `npm run build`, deploy `npx wrangler deploy`) e definir
-`ADMIN_PASSWORD` em **Settings → Variables and Secrets** do Worker.
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/manager.webp" alt="Manager mode: vote visibility, theme picker, new question, and the hidden vote counts only the manager can see" /><p align="center"><b>🔐 Manager mode</b></p></td>
+    <td width="50%"><img src=".github/readme/hidden-votes.webp" alt="A participant's view while votes are hidden: answers in arrival order, with only their own vote marked" /><p align="center"><b>🙈 Votes hidden until revealed</b></p></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/readme/themes.webp" alt="The Bullseye theme: dark navy header with a target, red ranking" /><p align="center"><b>🎯 One of six themes</b></p></td>
+    <td width="50%" align="center"><img src=".github/readme/mobile.webp" alt="The Crowd theme on a phone, answers ranked #1 to #5" width="200" /><p align="center"><b>📱 Made for phones</b></p></td>
+  </tr>
+</table>
 
-## Desenvolvimento
+## 💡 Nice touches
+
+- ⚡ **Real time** — every change reaches everyone over a WebSocket, no refreshing
+- 🛡️ **Fair by design** — the server enforces the vote limit and never sends hidden counts to participants
+- 🔁 **Reconnects on its own** — drop the Wi-Fi, come back, and you're right where you left off
+- 🎨 **Themes for the occasion** — the manager picks one and the whole room changes at once
+- ♿ **Accessible** — keyboard friendly, screen-reader labels, and calm when you prefer reduced motion
+- 💸 **Free to run** — the site, server and data all fit in Cloudflare's free plan
+
+## 🚀 Run it locally
+
+You'll need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
-npm install
-cp .dev.vars.example .dev.vars   # password de gestor local
-npm run dev      # site + servidor + dados locais em http://localhost:8787
-npm test         # testa a lógica do servidor (SQLite do Node)
-npm run build    # gera o site em dist/
+npm ci
+cp .dev.vars.example .dev.vars   # sets a local manager password
 ```
 
-Os dados locais ficam em `.wrangler/` e não tocam nos dados publicados.
+```bash
+npm run dev
+```
 
-Para acrescentar um tema: junta-o à lista em [`src/lib/themes.js`](src/lib/themes.js), define as
-cores e os motivos em [`src/themes.css`](src/themes.css) e o símbolo em
-[`src/theme-mark.jsx`](src/theme-mark.jsx).
+Then open <http://localhost:8787>, press **Gestor** and start a poll. 🎉
 
-## Limites a ter em conta
+## 🛠️ Under the hood
 
-- Plano gratuito da Cloudflare: 100 000 pedidos por dia ao Worker (repõe à meia-noite UTC) e,
-  no Durable Object, 5 milhões de linhas lidas e 100 000 escritas por dia, 5 GB no total. Cada
-  voto ou resposta é uma escrita; as leituras só acontecem quando o objeto acorda, porque o
-  estado fica em memória.
-- Sem logins, "uma pessoa" é um browser: quem abrir o site noutro browser ou em modo privado
-  volta a ter 3 votos.
-- Qualquer pessoa com o URL pode escrever respostas; o gestor pode apagá-las.
+Curious how it's built — the Durable Object, the protocol, security, deployment and limits?
+It's all in **[TECH.md](TECH.md)**.
+
+## 💛 Like what you see?
+
+Poll Position is free. If it helped your meeting, you can say thanks with a
+[donation](https://www.pedrovicente.pt/donate) — or just come and say hi:
+
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-neteinstein-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/neteinstein/)
+[![X](https://img.shields.io/badge/X-@neteinstein-000000?style=flat-square&logo=x&logoColor=white)](https://www.twitter.com/neteinstein)
+[![GitHub](https://img.shields.io/badge/GitHub-neteinstein-181717?style=flat-square&logo=github&logoColor=white)](https://github.com/neteinstein)
+[![Medium](https://img.shields.io/badge/Medium-@neteinstein-000000?style=flat-square&logo=medium&logoColor=white)](https://medium.com/@neteinstein)
+
+<div align="center">
+<sub>Made with ☕ in Porto 🇵🇹</sub>
+</div>
