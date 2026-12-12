@@ -1,6 +1,13 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from './lib/limits.js';
+import {
+  CHOICE_DEFAULT_VOTES,
+  MAX_ANSWER_LENGTH,
+  MAX_CHOICES,
+  MAX_QUESTION_LENGTH,
+  MIN_CHOICES,
+  VOTES_PER_PERSON,
+} from './lib/limits.js';
 import { applyTheme, cachedThemeId, getTheme, THEMES } from './lib/themes.js';
 import { UserError } from './store.js';
 import { ThemeMark } from './theme-mark.jsx';
@@ -45,6 +52,7 @@ const ICONS = {
   edit: 'M4 20h4L19 9l-4-4L4 16v4zM13 7l4 4',
   trash: 'M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13',
   close: 'M6 6l12 12M18 6L6 18',
+  plus: 'M12 5v14M5 12h14',
   lock: 'M6 11h12v9H6zM8 11V8a4 4 0 018 0v3',
   eye: 'M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 000-6z',
   eyeOff: 'M3 3l18 18M10.6 5.1A10 10 0 0112 5c6 0 10 7 10 7a17 17 0 01-3.2 3.9M6.5 6.6A17 17 0 002 12s4 7 10 7a10 10 0 004.2-.9M9.9 9.9a3 3 0 004.2 4.2',
@@ -153,8 +161,8 @@ export function App({ store }) {
 
         {ready && state.questions.length > 0 && (
           <p class="footnote">
-            Cada pessoa tem {VOTES_PER_PERSON} votos por pergunta, um por resposta. Toca num voto
-            teu para o retirar.
+            Cada pergunta indica quantos votos tens, no máximo um por resposta. Toca num voto teu
+            para o retirar.
           </p>
         )}
       </main>
@@ -255,17 +263,6 @@ function LoginDialog({ store, onClose }) {
 }
 
 function ManagerPanel({ state, store, run }) {
-  const [text, setText] = useState('');
-
-  const addQuestion = async (event) => {
-    event.preventDefault();
-    const value = text.trim();
-    if (!value) return;
-    // Limpa já o campo; se a escrita falhar, repõe o texto.
-    setText('');
-    if (!(await run(() => store.admin.addQuestion(value)))) setText((now) => now || value);
-  };
-
   const modes = [
     { value: 'always', label: 'Sempre visíveis', hint: 'Toda a gente vê a contagem em tempo real.' },
     {
@@ -326,24 +323,178 @@ function ManagerPanel({ state, store, run }) {
         <p class="muted small">O tema muda para toda a gente, no momento.</p>
       </fieldset>
 
-      <form class="setting" onSubmit={addQuestion}>
-        <label class="field">
-          <span>Nova pergunta</span>
-          <div class="inline-form">
-            <input
-              type="text"
-              value={text}
-              maxLength={MAX_QUESTION_LENGTH}
-              placeholder="Ex.: O que devemos melhorar no próximo trimestre?"
-              onInput={(event) => setText(event.currentTarget.value)}
-            />
-            <button type="submit" class="btn btn-primary" disabled={!text.trim()}>
-              Adicionar
-            </button>
-          </div>
-        </label>
-      </form>
+      <NewQuestionForm store={store} run={run} />
     </section>
+  );
+}
+
+const QUESTION_KINDS = [
+  {
+    value: 'open',
+    label: 'Respostas livres',
+    hint: 'Qualquer pessoa escreve respostas e vota nas que preferir.',
+    placeholder: 'Ex.: O que devemos melhorar no próximo trimestre?',
+  },
+  {
+    value: 'choice',
+    label: 'Opções pré-definidas',
+    hint: 'Tu defines as opções; as pessoas só votam.',
+    placeholder: 'Ex.: Onde fazemos o próximo encontro?',
+  },
+];
+
+const EMPTY_QUESTION = { text: '', kind: 'open', choices: ['', ''], votes: null };
+
+function NewQuestionForm({ store, run }) {
+  const [form, setForm] = useState(EMPTY_QUESTION);
+  const choiceList = useRef(null);
+  const focusChoice = useRef(null); // índice da opção a focar depois de redesenhar
+  const { text, kind, choices } = form;
+  const isChoice = kind === 'choice';
+  const activeKind = QUESTION_KINDS.find((option) => option.value === kind);
+  // Enquanto o gestor não escolher, vale o habitual para o tipo de pergunta.
+  const votes = form.votes ?? (isChoice ? CHOICE_DEFAULT_VOTES : VOTES_PER_PERSON);
+  const filled = choices.filter((choice) => choice.trim()).length;
+  const canSubmit = Boolean(text.trim()) && (!isChoice || filled >= MIN_CHOICES);
+
+  useLayoutEffect(() => {
+    if (focusChoice.current === null) return;
+    choiceList.current?.querySelectorAll('input')[focusChoice.current]?.focus();
+    focusChoice.current = null;
+  });
+
+  const patch = (changes) => setForm((now) => ({ ...now, ...changes }));
+  const setChoice = (index, value) =>
+    patch({ choices: choices.map((choice, i) => (i === index ? value : choice)) });
+  const addChoice = () => {
+    if (choices.length >= MAX_CHOICES) return;
+    focusChoice.current = choices.length;
+    patch({ choices: [...choices, ''] });
+  };
+  const removeChoice = (index) => {
+    focusChoice.current = Math.min(index, choices.length - 2);
+    patch({ choices: choices.filter((_, i) => i !== index) });
+  };
+
+  /** Enter numa opção passa à seguinte (criando-a, se for a última) em vez de enviar o formulário. */
+  const onChoiceKey = (event, index) => {
+    if (event.key !== 'Enter' || event.isComposing) return;
+    event.preventDefault();
+    if (index < choices.length - 1) {
+      choiceList.current?.querySelectorAll('input')[index + 1]?.focus();
+    } else if (choices[index].trim()) {
+      addChoice();
+    }
+  };
+
+  const submit = async (event) => {
+    event.preventDefault();
+    if (!canSubmit) return;
+    const sent = form;
+    // Limpa já o formulário; se a escrita falhar, repõe o que estava escrito.
+    setForm({ ...EMPTY_QUESTION, kind, votes: form.votes });
+    const options = isChoice ? { kind, choices, voteLimit: votes } : { voteLimit: votes };
+    if (!(await run(() => store.admin.addQuestion(sent.text, options)))) {
+      setForm((now) => (now.text ? now : sent));
+    }
+  };
+
+  return (
+    <form class="setting new-question" onSubmit={submit}>
+      <label class="field">
+        <span>Nova pergunta</span>
+        <input
+          type="text"
+          value={text}
+          maxLength={MAX_QUESTION_LENGTH}
+          placeholder={activeKind.placeholder}
+          onInput={(event) => patch({ text: event.currentTarget.value })}
+        />
+      </label>
+
+      <fieldset class="subsetting">
+        <legend>Tipo de pergunta</legend>
+        <div class="segmented">
+          {QUESTION_KINDS.map((option) => (
+            <label key={option.value} class={option.value === kind ? 'selected' : ''}>
+              <input
+                type="radio"
+                name="question-kind"
+                value={option.value}
+                checked={option.value === kind}
+                onChange={() => patch({ kind: option.value })}
+              />
+              {option.label}
+            </label>
+          ))}
+        </div>
+        <p class="muted small">{activeKind.hint}</p>
+      </fieldset>
+
+      {isChoice && (
+        <fieldset class="subsetting">
+          <legend>Opções</legend>
+          <ol class="choice-list" ref={choiceList}>
+            {choices.map((choice, index) => (
+              <li key={index} class="choice-row">
+                <input
+                  type="text"
+                  aria-label={`Opção ${index + 1}`}
+                  placeholder={`Opção ${index + 1}`}
+                  value={choice}
+                  maxLength={MAX_ANSWER_LENGTH}
+                  enterkeyhint="next"
+                  onInput={(event) => setChoice(index, event.currentTarget.value)}
+                  onKeyDown={(event) => onChoiceKey(event, index)}
+                />
+                <button
+                  type="button"
+                  class="icon-btn icon-danger"
+                  aria-label={`Remover a opção ${index + 1}`}
+                  disabled={choices.length <= MIN_CHOICES}
+                  onClick={() => removeChoice(index)}
+                >
+                  <Icon path={ICONS.close} size={16} />
+                </button>
+              </li>
+            ))}
+          </ol>
+          {choices.length < MAX_CHOICES && (
+            <button type="button" class="btn btn-ghost btn-small" onClick={addChoice}>
+              <Icon path={ICONS.plus} size={16} />
+              Mais uma opção
+            </button>
+          )}
+        </fieldset>
+      )}
+
+      <fieldset class="subsetting">
+        <legend>Votos por pessoa</legend>
+        <div class="segmented segmented-compact">
+          {Array.from({ length: VOTES_PER_PERSON }, (_, i) => i + 1).map((count) => (
+            <label key={count} class={count === votes ? 'selected' : ''}>
+              <input
+                type="radio"
+                name="question-votes"
+                value={count}
+                checked={count === votes}
+                onChange={() => patch({ votes: count })}
+              />
+              {count}
+            </label>
+          ))}
+        </div>
+      </fieldset>
+
+      <div class="form-actions">
+        <button type="submit" class="btn btn-primary" disabled={!canSubmit}>
+          Adicionar pergunta
+        </button>
+        {isChoice && Boolean(text.trim()) && filled < MIN_CHOICES && (
+          <span class="muted small">Escreve pelo menos {MIN_CHOICES} opções.</span>
+        )}
+      </div>
+    </form>
   );
 }
 
@@ -440,7 +591,7 @@ function QuestionCard({ question, isFirst, isLast, state, store, run }) {
       )}
 
       <div class="question-meta">
-        <VotesLeft left={question.votesLeft} />
+        <VotesLeft left={question.votesLeft} limit={question.voteLimit} />
         {!question.votesVisible && (
           <span class="hidden-tag">
             <Icon path={ICONS.eyeOff} size={14} />
@@ -458,19 +609,22 @@ function QuestionCard({ question, isFirst, isLast, state, store, run }) {
         store={store}
         run={run}
       />
-      <AnswerForm question={question} store={store} run={run} />
+      {/* Numa pergunta de escolha só o gestor acrescenta opções. */}
+      {(question.kind === 'open' || isAdmin) && (
+        <AnswerForm question={question} store={store} run={run} />
+      )}
     </section>
   );
 }
 
-function VotesLeft({ left }) {
+function VotesLeft({ left, limit }) {
   let label = `Tens ${left} votos por usar`;
   if (left === 1) label = 'Tens 1 voto por usar';
-  if (left <= 0) label = `Usaste os teus ${VOTES_PER_PERSON} votos`;
+  if (left <= 0) label = limit === 1 ? 'Usaste o teu voto' : `Usaste os teus ${limit} votos`;
   return (
     <span class="votes-left">
       <span class="dots" aria-hidden="true">
-        {Array.from({ length: VOTES_PER_PERSON }, (_, i) => (
+        {Array.from({ length: limit }, (_, i) => (
           <span key={i} class={i < left ? 'dot dot-on' : 'dot'} />
         ))}
       </span>
@@ -506,8 +660,13 @@ function AnswerList({ question, theme, isAdmin, store, run }) {
   const list = useRef(null);
   useReorderAnimation(list);
 
+  const isChoice = question.kind === 'choice';
   if (question.answers.length === 0) {
-    return <p class="no-answers">Ainda sem respostas. Escreve a primeira!</p>;
+    return (
+      <p class="no-answers">
+        {isChoice ? 'Esta pergunta ainda não tem opções.' : 'Ainda sem respostas. Escreve a primeira!'}
+      </p>
+    );
   }
 
   const counted = question.answers.some((answer) => answer.votes !== null);
@@ -521,8 +680,11 @@ function AnswerList({ question, theme, isAdmin, store, run }) {
         const hasVotes = answer.votes > 0;
         const pole = ranked && index === 0 && hasVotes;
         const share = hasVotes ? Math.round((answer.votes / question.maxVotes) * 100) : 0;
-        const outOfVotes = !answer.mine && question.votesLeft <= 0;
-        const action = answer.mine ? 'Retirar o meu voto' : 'Votar';
+        // Com um só voto, escolher outra resposta muda o voto: nada fica bloqueado.
+        const single = question.voteLimit === 1;
+        const outOfVotes = !answer.mine && question.votesLeft <= 0 && !single;
+        let action = answer.mine ? 'Retirar o meu voto' : 'Votar';
+        if (single && !answer.mine && question.votesLeft <= 0) action = 'Mudar o meu voto para';
         const count =
           answer.votes === null ? '' : ` (${answer.votes} ${answer.votes === 1 ? 'voto' : 'votos'})`;
 
@@ -567,9 +729,9 @@ function AnswerList({ question, theme, isAdmin, store, run }) {
             {isAdmin && (
               <button
                 class="icon-btn icon-danger"
-                aria-label={`Apagar resposta: ${answer.text}`}
+                aria-label={`Apagar ${isChoice ? 'opção' : 'resposta'}: ${answer.text}`}
                 onClick={() => {
-                  if (window.confirm('Apagar esta resposta?')) {
+                  if (window.confirm(isChoice ? 'Apagar esta opção?' : 'Apagar esta resposta?')) {
                     run(() => store.admin.deleteAnswer(question.id, answer.id));
                   }
                 }}
@@ -586,6 +748,7 @@ function AnswerList({ question, theme, isAdmin, store, run }) {
 
 function AnswerForm({ question, store, run }) {
   const [text, setText] = useState('');
+  const isChoice = question.kind === 'choice';
 
   const submit = async (event) => {
     event.preventDefault();
@@ -594,21 +757,22 @@ function AnswerForm({ question, store, run }) {
     // Limpa já o campo (a resposta aparece de imediato na lista); se a escrita
     // falhar, repõe o texto para não se perder.
     setText('');
-    if (!(await run(() => store.addAnswer(question.id, value)))) setText((now) => now || value);
+    const send = isChoice ? store.admin.addChoice : store.addAnswer;
+    if (!(await run(() => send(question.id, value)))) setText((now) => now || value);
   };
 
   return (
     <form class="inline-form answer-form" onSubmit={submit}>
       <input
         type="text"
-        aria-label={`A tua resposta a: ${question.text}`}
-        placeholder="Escreve a tua resposta…"
+        aria-label={`${isChoice ? 'Nova opção para' : 'A tua resposta a'}: ${question.text}`}
+        placeholder={isChoice ? 'Acrescenta uma opção…' : 'Escreve a tua resposta…'}
         value={text}
         maxLength={MAX_ANSWER_LENGTH}
         onInput={(event) => setText(event.currentTarget.value)}
       />
       <button type="submit" class="btn btn-primary" disabled={!text.trim()}>
-        Enviar
+        {isChoice ? 'Adicionar' : 'Enviar'}
       </button>
     </form>
   );

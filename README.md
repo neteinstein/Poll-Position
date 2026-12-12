@@ -33,20 +33,21 @@ and watch the ranking change in real time.
 
 ## ✨ What's inside
 
-|     |                       |                                                                                    |
-| --- | --------------------- | ---------------------------------------------------------------------------------- |
-| 🙋  | **Participants**      | Open the link, write answers and vote — no sign-up, no app to install              |
-| 🗳️  | **Three votes each**  | One per answer, per question — tap a vote again to take it back                    |
-| 🏆  | **Live ranking**      | Answers reorder as the votes come in, with a bar for every answer                  |
-| 🙈  | **Hidden votes**      | Keep the count secret until you press “Revelar votos” — only the manager sees it   |
-| 🔐  | **Manager mode**      | One master password to add, edit, reorder and delete questions and answers         |
-| 🎨  | **Six themes**        | Racing, Bullseye, Crowd, Podium, Ballot and Neon — switched live for everyone      |
+|     |                        |                                                                                  |
+| --- | ---------------------- | -------------------------------------------------------------------------------- |
+| 🙋  | **Participants**       | Open the link, write answers and vote — no sign-up, no app to install            |
+| ☑️  | **Ready-made options** | Ask an open question, or write the options yourself and let people just vote     |
+| 🗳️  | **Up to three votes**  | One per answer — the manager picks 1, 2 or 3 per question; tap again to undo     |
+| 🏆  | **Live ranking**       | Answers reorder as the votes come in, with a bar for every answer                |
+| 🙈  | **Hidden votes**       | Keep the count secret until you press “Revelar votos” — only the manager sees it |
+| 🔐  | **Manager mode**       | One master password to add, edit, reorder and delete questions and answers       |
+| 🎨  | **Six themes**         | Racing, Bullseye, Crowd, Podium, Ballot and Neon — switched live for everyone    |
 
 ## 📸 A quick tour
 
 <table>
   <tr>
-    <td width="50%"><img src=".github/readme/manager.webp" alt="Manager mode: vote visibility, theme picker, new question, and the hidden vote counts only the manager can see" /><p align="center"><b>🔐 Manager mode</b></p></td>
+    <td width="50%"><img src=".github/readme/manager.webp" alt="Manager mode: vote visibility, theme picker, a new question with pre-defined options, and the hidden vote counts only the manager can see" /><p align="center"><b>🔐 Manager mode</b></p></td>
     <td width="50%"><img src=".github/readme/hidden-votes.webp" alt="A participant's view while votes are hidden: answers in arrival order, with only their own vote marked" /><p align="center"><b>🙈 Votes hidden until revealed</b></p></td>
   </tr>
   <tr>
