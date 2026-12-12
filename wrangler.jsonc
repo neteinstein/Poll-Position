@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "poll-position",
+  "main": "worker/index.js",
+  "compatibility_date": "2026-12-01",
+  // O site (gerado pelo Vite em dist/) é servido pelo próprio Worker.
+  // Só /api/* passa pelo código do Worker; o resto são ficheiros estáticos.
+  "assets": {
+    "directory": "./dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*"]
+  },
+  // Uma única sondagem, guardada num Durable Object com SQLite (plano gratuito).
+  "durable_objects": {
+    "bindings": [{ "name": "POLL", "class_name": "Poll" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Poll"] }],
+  // O domínio pedrovicente.pt tem de estar na mesma conta Cloudflare.
+  "routes": [{ "pattern": "poll-position.pedrovicente.pt", "custom_domain": true }],
+  "workers_dev": false,
+  "observability": { "enabled": true }
+}

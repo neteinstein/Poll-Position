@@ -1,26 +1,16 @@
-// Estado e operações da aplicação, por cima de uma base de dados em árvore
-// (src/db/firebase.js ou src/db/local.js). Ver database.rules.mjs para a
-// estrutura dos dados e para o que o servidor garante.
+// Ligação ao servidor (Worker + Durable Object, ver worker/index.js) por
+// WebSocket. O servidor envia sempre o estado completo do que esta pessoa vê;
+// o site só mostra esse estado e pede operações.
 
-import { deriveAdminKey } from './lib/admin-key.js';
-import { identityFor, onIdentityChange, randomHex } from './lib/identity.js';
-import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from './lib/limits.js';
-import { getTheme } from './lib/themes.js';
+import { voterId } from './lib/identity.js';
 
-const ADMIN_SESSION_KEY = 'poll-position.admin';
-const SLOTS = Array.from({ length: VOTES_PER_PERSON }, (_, i) => String(i));
+const ADMIN_TOKEN_KEY = 'poll-position.admin-token';
+const REQUEST_TIMEOUT_MS = 10_000;
+const PING_EVERY_MS = 25_000;
+const PONG_TIMEOUT_MS = 10_000;
 
 /** Erro com uma mensagem pensada para ser mostrada a quem usa o site. */
 export class UserError extends Error {}
-
-export function isPermissionDenied(error) {
-  return /permission[ _]denied/i.test(`${error?.code ?? ''} ${error?.message ?? ''}`);
-}
-
-/** A Firebase devolve listas quando as chaves são 0,1,2…: normaliza para pares [slot, resposta]. */
-function slotEntries(value) {
-  return Object.entries(value ?? {}).filter(([, answerId]) => typeof answerId === 'string');
-}
 
 function session(action) {
   try {
@@ -30,322 +20,148 @@ function session(action) {
   }
 }
 
-export function createStore(db) {
-  let pub; // undefined enquanto carrega
-  let loadError = null;
-  let connected = true;
-  let adminKey = null;
-  const myVotes = new Map(); // pergunta -> { stop, value }
-  const allVotes = new Map(); // pergunta -> { stop, value }  (só quando os votos estão visíveis)
+export function createStore(url = defaultUrl()) {
+  let view = null; // último estado recebido do servidor
+  let connected = false;
+  let socket = null;
+  let retryDelay = 500;
+  let retryTimer = null;
+  let pingTimer = null;
+  let pongTimer = null;
+  let nextId = 1;
+  const pending = new Map(); // id -> { resolve, reject, timer }
   const subscribers = new Set();
   let current = { status: 'loading' };
 
-  // ---------------------------------------------------------------- estado
-
-  function compute() {
-    if (loadError) return { status: 'error', error: loadError };
-    if (pub === undefined) return { status: 'loading' };
-
-    const votesMode = pub?.settings?.votesMode === 'reveal' ? 'reveal' : 'always';
-    const questions = Object.entries(pub?.questions ?? {})
-      .map(([id, question]) => {
-        const rawAnswers = pub?.answers?.[id] ?? {};
-        const revealed = question.revealed === true;
-        const votesVisible = votesMode === 'always' || revealed;
-
-        const mine = new Set(
-          slotEntries(myVotes.get(id)?.value)
-            .map(([, answerId]) => answerId)
-            .filter((answerId) => answerId in rawAnswers),
-        );
-
-        let counts = null;
-        const everyone = allVotes.get(id)?.value;
-        if (votesVisible && everyone !== undefined) {
-          counts = {};
-          for (const slots of Object.values(everyone ?? {})) {
-            for (const answerId of new Set(slotEntries(slots).map(([, a]) => a))) {
-              if (answerId in rawAnswers) counts[answerId] = (counts[answerId] ?? 0) + 1;
-            }
-          }
-        }
-
-        const answers = Object.entries(rawAnswers).map(([answerId, answer]) => ({
-          id: answerId,
-          text: answer.text,
-          at: answer.at ?? 0,
-          votes: counts ? (counts[answerId] ?? 0) : null,
-          mine: mine.has(answerId),
-        }));
-        const byAge = (a, b) => a.at - b.at || (a.id < b.id ? -1 : 1);
-        answers.sort(counts ? (a, b) => b.votes - a.votes || byAge(a, b) : byAge);
-
-        return {
-          id,
-          text: question.text,
-          order: question.order ?? 0,
-          revealed,
-          votesVisible,
-          answers,
-          maxVotes: counts ? Math.max(0, ...Object.values(counts)) : null,
-          votesLeft: VOTES_PER_PERSON - mine.size,
-        };
-      })
-      .sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1));
-
-    return {
-      status: 'ready',
-      mode: db.kind,
-      connected,
-      votesMode,
-      theme: getTheme(pub?.settings?.theme).id,
-      isAdmin: adminKey !== null,
-      questions,
-    };
-  }
-
   function notify() {
-    current = compute();
+    current = view ? { status: 'ready', connected, ...view } : { status: 'loading', connected };
     for (const subscriber of subscribers) subscriber(current);
   }
 
-  // ---------------------------------------------------------- subscrições
+  // --------------------------------------------------------------- ligação
 
-  function syncSubscriptions() {
-    const questions = pub?.questions ?? {};
-    const votesMode = pub?.settings?.votesMode === 'reveal' ? 'reveal' : 'always';
+  function connect() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    const ws = new WebSocket(url);
+    socket = ws;
 
-    for (const [id, question] of Object.entries(questions)) {
-      const { pid } = identityFor(id);
-      if (myVotes.has(id) && myVotes.get(id).pid !== pid) {
-        // Outro separador gravou uma identidade diferente para esta pergunta.
-        myVotes.get(id).stop?.();
-        myVotes.delete(id);
+    ws.addEventListener('open', () => {
+      if (socket !== ws) return;
+      retryDelay = 500;
+      ws.send(
+        JSON.stringify({
+          t: 'hello',
+          voter: voterId(),
+          token: session((s) => s.getItem(ADMIN_TOKEN_KEY)) ?? undefined,
+        }),
+      );
+      schedulePing();
+    });
+
+    ws.addEventListener('message', (event) => {
+      if (socket !== ws) return;
+      clearTimeout(pongTimer);
+      if (event.data === 'pong') return;
+      let message;
+      try {
+        message = JSON.parse(event.data);
+      } catch {
+        return;
       }
-      if (!myVotes.has(id)) {
-        const entry = { pid, value: undefined };
-        myVotes.set(id, entry);
-        entry.stop = db.onValue(
-          `votes/${id}/${pid}`,
-          (value) => {
-            entry.value = value;
-            notify();
-          },
-          () => {},
-        );
+      if (message.t === 'state') {
+        view = message.state;
+        connected = true;
+        notify();
+      } else if (message.t === 'reply') {
+        const request = pending.get(message.id);
+        if (!request) return;
+        pending.delete(message.id);
+        clearTimeout(request.timer);
+        request.resolve(message);
+      } else if (message.t === 'session-expired') {
+        session((s) => s.removeItem(ADMIN_TOKEN_KEY));
       }
+    });
 
-      const visible = votesMode === 'always' || question.revealed === true;
-      if (visible && !allVotes.has(id)) {
-        const entry = { value: undefined };
-        allVotes.set(id, entry);
-        entry.stop = db.onValue(
-          `votes/${id}`,
-          (value) => {
-            entry.value = value;
-            notify();
-          },
-          () => {
-            // O servidor deixou de permitir a leitura (votos ocultados entretanto).
-            if (allVotes.get(id) === entry) allVotes.delete(id);
-            notify();
-          },
-        );
-      } else if (!visible && allVotes.has(id)) {
-        allVotes.get(id).stop?.();
-        allVotes.delete(id);
+    ws.addEventListener('close', () => {
+      if (socket !== ws) return;
+      socket = null;
+      connected = false;
+      clearTimeout(pingTimer);
+      clearTimeout(pongTimer);
+      for (const [id, request] of pending) {
+        clearTimeout(request.timer);
+        request.reject(new UserError('A ligação ao servidor caiu. Tenta outra vez.'));
+        pending.delete(id);
       }
-    }
-
-    for (const map of [myVotes, allVotes]) {
-      for (const [id, entry] of map) {
-        if (!(id in questions)) {
-          entry.stop?.();
-          map.delete(id);
-        }
-      }
-    }
-  }
-
-  onIdentityChange(() => {
-    if (pub === undefined) return;
-    syncSubscriptions();
-    notify();
-  });
-
-  db.onValue(
-    'pub',
-    (value) => {
-      pub = value;
-      loadError = null;
-      syncSubscriptions();
       notify();
-    },
-    (error) => {
-      loadError = isPermissionDenied(error) ? 'rules' : 'unknown';
-      console.error(error);
-      notify();
-    },
-  );
-
-  db.onConnection((isConnected) => {
-    connected = isConnected;
-    if (pub !== undefined) notify();
-  });
-
-  // --------------------------------------------------------- participantes
-
-  async function addAnswer(questionId, text) {
-    const clean = text.trim().replace(/\s+/g, ' ');
-    if (!clean) return;
-    if (clean.length > MAX_ANSWER_LENGTH) {
-      throw new UserError(`A resposta não pode ter mais de ${MAX_ANSWER_LENGTH} caracteres.`);
-    }
-    await db.update({
-      [`pub/answers/${questionId}/${db.newKey()}`]: { text: clean, at: db.serverTime() },
+      retryTimer = setTimeout(connect, retryDelay);
+      retryDelay = Math.min(retryDelay * 2, 10_000);
     });
   }
 
-  async function toggleVote(questionId, answerId) {
-    const { pid, secret } = identityFor(questionId);
-    const answers = pub?.answers?.[questionId] ?? {};
-    const slots = slotEntries(myVotes.get(questionId)?.value);
-    const updates = { [`auth/${questionId}/${pid}`]: { s: secret, n: randomHex(8) } };
+  /** Verifica de vez em quando se a ligação ainda está viva. */
+  function schedulePing() {
+    clearTimeout(pingTimer);
+    pingTimer = setTimeout(() => {
+      if (socket?.readyState !== WebSocket.OPEN) return;
+      socket.send('ping');
+      pongTimer = setTimeout(() => socket?.close(), PONG_TIMEOUT_MS);
+      schedulePing();
+    }, PING_EVERY_MS);
+  }
 
-    const existing = slots.find(([, a]) => a === answerId);
-    if (existing) {
-      updates[`votes/${questionId}/${pid}/${existing[0]}`] = null;
-    } else {
-      // Um slot está livre se estiver vazio ou apontar para uma resposta entretanto apagada.
-      const taken = new Set(slots.filter(([, a]) => a in answers).map(([slot]) => slot));
-      const free = SLOTS.find((slot) => !taken.has(slot));
-      if (free === undefined) {
-        throw new UserError(`Já usaste os teus ${VOTES_PER_PERSON} votos nesta pergunta.`);
-      }
-      updates[`votes/${questionId}/${pid}/${free}`] = answerId;
+  /** Volta a ligar já, em vez de esperar, quando a página ou a rede regressam. */
+  function reconnectNow() {
+    if (!socket && retryTimer) connect();
+  }
+  window.addEventListener('online', reconnectNow);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') reconnectNow();
+  });
+
+  function request(message) {
+    if (socket?.readyState !== WebSocket.OPEN || !connected) {
+      return Promise.reject(new UserError('Sem ligação ao servidor. Tenta daqui a pouco.'));
     }
-    await db.update(updates);
+    const id = nextId++;
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        pending.delete(id);
+        reject(new UserError('O servidor não respondeu. Tenta outra vez.'));
+      }, REQUEST_TIMEOUT_MS);
+      pending.set(id, { resolve, reject, timer });
+      socket.send(JSON.stringify({ ...message, id }));
+    });
+  }
+
+  async function op(name, ...args) {
+    const reply = await request({ t: 'op', op: name, args });
+    if (reply.ok) return;
+    if (reply.code === 'not-admin') session((s) => s.removeItem(ADMIN_TOKEN_KEY));
+    throw new UserError(reply.error ?? 'Não foi possível concluir a operação.');
   }
 
   // ---------------------------------------------------------------- gestor
 
+  /** Devolve true se a password estiver certa. */
   async function adminLogin(password) {
-    const key = await deriveAdminKey(password);
-    try {
-      await db.get(`adm/${key}`);
-    } catch (error) {
-      if (isPermissionDenied(error)) return false;
-      throw error;
+    const reply = await request({ t: 'login', password });
+    if (reply.ok) {
+      session((s) => s.setItem(ADMIN_TOKEN_KEY, reply.token));
+      return true;
     }
-    // Uma chave ao acaso tem de ser recusada; se não for, a base de dados está
-    // sem regras e qualquer password "funcionaria".
-    const unprotected = await db.get(`adm/${randomHex(32)}`).then(
-      () => true,
-      () => false,
-    );
-    if (unprotected) {
-      throw new UserError(
-        'A base de dados está sem regras de segurança. Publica as regras antes de usar o modo gestor.',
-      );
-    }
-    adminKey = key;
-    session((s) => s.setItem(ADMIN_SESSION_KEY, key));
-    notify();
-    return true;
+    if (reply.code === 'wrong-password') return false;
+    throw new UserError(reply.error ?? 'Não foi possível verificar a password.');
   }
 
   function adminLogout() {
-    adminKey = null;
-    session((s) => s.removeItem(ADMIN_SESSION_KEY));
-    notify();
+    session((s) => s.removeItem(ADMIN_TOKEN_KEY));
+    if (socket?.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ t: 'logout' }));
   }
 
-  /** Escrita reservada ao gestor: muda o carimbo na mesma operação. */
-  async function adminUpdate(updates) {
-    if (!adminKey) throw new UserError('É preciso entrar em modo gestor.');
-    try {
-      await db.update({ [`adm/${adminKey}`]: randomHex(8), ...updates });
-    } catch (error) {
-      if (isPermissionDenied(error)) {
-        adminLogout();
-        throw new UserError('A sessão de gestor deixou de ser válida. Entra novamente.');
-      }
-      throw error;
-    }
-  }
-
-  function cleanQuestion(text) {
-    const clean = text.trim().replace(/\s+/g, ' ');
-    if (!clean) throw new UserError('Escreve a pergunta.');
-    if (clean.length > MAX_QUESTION_LENGTH) {
-      throw new UserError(`A pergunta não pode ter mais de ${MAX_QUESTION_LENGTH} caracteres.`);
-    }
-    return clean;
-  }
-
-  const admin = {
-    addQuestion(text) {
-      const last = Math.max(0, ...Object.values(pub?.questions ?? {}).map((q) => q.order ?? 0));
-      return adminUpdate({
-        [`pub/questions/${db.newKey()}`]: { text: cleanQuestion(text), order: last + 1, revealed: false },
-      });
-    },
-
-    editQuestion(id, text) {
-      return adminUpdate({ [`pub/questions/${id}/text`]: cleanQuestion(text) });
-    },
-
-    deleteQuestion(id) {
-      return adminUpdate({
-        [`pub/questions/${id}`]: null,
-        [`pub/answers/${id}`]: null,
-        [`votes/${id}`]: null,
-        [`auth/${id}`]: null,
-      });
-    },
-
-    /** Troca a pergunta de posição com a vizinha (direction: -1 sobe, +1 desce). */
-    moveQuestion(id, direction) {
-      const ordered = current.questions ?? [];
-      const index = ordered.findIndex((q) => q.id === id);
-      const other = ordered[index + direction];
-      if (index < 0 || !other) return Promise.resolve();
-      return adminUpdate({
-        [`pub/questions/${id}/order`]: other.order,
-        [`pub/questions/${other.id}/order`]: ordered[index].order,
-      });
-    },
-
-    deleteAnswer(questionId, answerId) {
-      return adminUpdate({ [`pub/answers/${questionId}/${answerId}`]: null });
-    },
-
-    setVotesMode(mode) {
-      return adminUpdate({ 'pub/settings/votesMode': mode === 'reveal' ? 'reveal' : 'always' });
-    },
-
-    setTheme(id) {
-      return adminUpdate({ 'pub/settings/theme': getTheme(id).id });
-    },
-
-    setRevealed(id, revealed) {
-      return adminUpdate({ [`pub/questions/${id}/revealed`]: revealed === true });
-    },
-  };
-
-  // Retoma a sessão de gestor deste separador, se a chave ainda for válida.
-  const savedKey = session((s) => s.getItem(ADMIN_SESSION_KEY));
-  if (savedKey) {
-    db.get(`adm/${savedKey}`).then(
-      () => {
-        adminKey = savedKey;
-        notify();
-      },
-      (error) => {
-        if (isPermissionDenied(error)) session((s) => s.removeItem(ADMIN_SESSION_KEY));
-      },
-    );
-  }
+  connect();
 
   return {
     getState: () => current,
@@ -353,10 +169,24 @@ export function createStore(db) {
       subscribers.add(subscriber);
       return () => subscribers.delete(subscriber);
     },
-    addAnswer,
-    toggleVote,
+    addAnswer: (questionId, text) => op('addAnswer', questionId, text),
+    toggleVote: (questionId, answerId) => op('toggleVote', questionId, answerId),
     adminLogin,
     adminLogout,
-    admin,
+    admin: {
+      addQuestion: (text) => op('addQuestion', text),
+      editQuestion: (id, text) => op('editQuestion', id, text),
+      deleteQuestion: (id) => op('deleteQuestion', id),
+      moveQuestion: (id, direction) => op('moveQuestion', id, direction),
+      deleteAnswer: (questionId, answerId) => op('deleteAnswer', questionId, answerId),
+      setVotesMode: (mode) => op('setVotesMode', mode),
+      setTheme: (id) => op('setTheme', id),
+      setRevealed: (id, revealed) => op('setRevealed', id, revealed),
+    },
   };
+}
+
+function defaultUrl() {
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${protocol}//${location.host}/api/ws`;
 }

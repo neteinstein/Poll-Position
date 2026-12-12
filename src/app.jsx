@@ -1,6 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 
-import { DEMO_PASSWORD } from './db/demo-password.js';
 import { MAX_ANSWER_LENGTH, MAX_QUESTION_LENGTH, VOTES_PER_PERSON } from './lib/limits.js';
 import { applyTheme, cachedThemeId, getTheme, THEMES } from './lib/themes.js';
 import { UserError } from './store.js';
@@ -118,12 +117,6 @@ export function App({ store }) {
       </header>
 
       <main class="wrap">
-        {ready && state.mode === 'demo' && (
-          <p class="notice">
-            <strong>Modo de demonstração.</strong> A base de dados ainda não está configurada: o que
-            escreveres fica apenas neste browser. Password de gestor: <code>{DEMO_PASSWORD}</code>
-          </p>
-        )}
         {ready && !state.connected && (
           <p class="notice" role="status">
             Sem ligação ao servidor. A tentar ligar…
@@ -131,7 +124,6 @@ export function App({ store }) {
         )}
 
         {state.status === 'loading' && <Loading />}
-        {state.status === 'error' && <LoadError kind={state.error} />}
 
         {ready && state.isAdmin && <ManagerPanel state={state} store={store} run={run} />}
 
@@ -195,19 +187,6 @@ function Loading() {
   );
 }
 
-function LoadError({ kind }) {
-  return (
-    <div class="empty" role="alert">
-      <p class="empty-title">Não foi possível abrir as perguntas.</p>
-      <p>
-        {kind === 'rules'
-          ? 'A base de dados recusou a leitura: as regras de segurança ainda não foram publicadas (ver README).'
-          : 'Ocorreu um erro ao ligar à base de dados. Recarrega a página para tentar de novo.'}
-      </p>
-    </div>
-  );
-}
-
 // ---------------------------------------------------------------- gestor
 
 function LoginDialog({ store, onClose }) {
@@ -233,7 +212,9 @@ function LoginDialog({ store, onClose }) {
       setError('Password incorreta.');
     } catch (err) {
       console.error(err);
-      setError('Não foi possível verificar a password. Tenta outra vez.');
+      setError(
+        err instanceof UserError ? err.message : 'Não foi possível verificar a password. Tenta outra vez.',
+      );
     }
     setBusy(false);
   };
@@ -463,7 +444,9 @@ function QuestionCard({ question, isFirst, isLast, state, store, run }) {
         {!question.votesVisible && (
           <span class="hidden-tag">
             <Icon path={ICONS.eyeOff} size={14} />
-            Votos ocultos até serem revelados
+            {isAdmin
+              ? 'Votos ocultos para os participantes — só tu vês a contagem'
+              : 'Votos ocultos até serem revelados'}
           </span>
         )}
       </div>
@@ -528,12 +511,15 @@ function AnswerList({ question, theme, isAdmin, store, run }) {
   }
 
   const counted = question.answers.some((answer) => answer.votes !== null);
+  // O gestor vê a contagem mesmo com os votos ocultos, mas sem classificação:
+  // a lista fica na mesma ordem que os participantes veem.
+  const ranked = counted && question.votesVisible;
 
   return (
     <ol ref={list} class="answers">
       {question.answers.map((answer, index) => {
         const hasVotes = answer.votes > 0;
-        const pole = counted && index === 0 && hasVotes;
+        const pole = ranked && index === 0 && hasVotes;
         const share = hasVotes ? Math.round((answer.votes / question.maxVotes) * 100) : 0;
         const outOfVotes = !answer.mine && question.votesLeft <= 0;
         const action = answer.mine ? 'Retirar o meu voto' : 'Votar';
@@ -546,7 +532,7 @@ function AnswerList({ question, theme, isAdmin, store, run }) {
             data-id={answer.id}
             class={answer.mine ? 'answer answer-mine' : 'answer'}
           >
-            {counted && (
+            {ranked && (
               <span
                 class={pole ? 'position position-pole' : 'position'}
                 data-rank={hasVotes ? index + 1 : undefined}
